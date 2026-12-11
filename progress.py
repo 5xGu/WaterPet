@@ -1,7 +1,7 @@
-"""Today's sips and what they unlock. No GUI code."""
+"""Today's sips, the streak, and what they unlock. No GUI code."""
 import json
 import random
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import schedule
@@ -11,18 +11,21 @@ FILE = schedule.CONFIG_DIR / "progress.json"
 MAX_FRIENDS = 2
 
 
-def fresh(day):
-    return {"day": day.isoformat(), "sips": 0, "celebrated": False}
+def fresh(day, before=None):
+    """A new day. The streak carries over from `before`."""
+    before = before or {}
+    return {"day": day.isoformat(), "sips": 0, "celebrated": False,
+            "streak": before.get("streak", 0), "goal_day": before.get("goal_day", "")}
 
 
 def load(day, path=FILE):
-    """Today's progress; every day starts from zero."""
+    """Today's progress; every day starts with zero sips."""
     try:
         stored = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         stored = {}
     if stored.get("day") != day.isoformat():
-        return fresh(day)
+        return fresh(day, stored)
     return {**fresh(day), **stored}
 
 
@@ -30,6 +33,27 @@ def save(state, path=FILE):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state), encoding="utf-8")
+
+
+def _unbroken(last, day):
+    """Whether only weekend days lie between the two dates."""
+    gap = (day - last).days
+    return 0 <= gap <= 3 and all((last + timedelta(days=n)).weekday() >= 5
+                                 for n in range(1, gap))
+
+
+def streak(state, day):
+    """How many days in a row the goal was reached. Weekends off don't break it."""
+    if not state["goal_day"] or not _unbroken(date.fromisoformat(state["goal_day"]), day):
+        return 0
+    return state["streak"]
+
+
+def record_goal(state, day):
+    """Call when today's goal is reached; counts each day once."""
+    if state["goal_day"] != day.isoformat():
+        state["streak"] = streak(state, day) + 1
+        state["goal_day"] = day.isoformat()
 
 
 def friend_count(sips, goal):

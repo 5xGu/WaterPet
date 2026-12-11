@@ -53,9 +53,14 @@ def _stepper(value, maximum, suffix=" min", step=5):
     return box, row
 
 
+def _days(count):
+    return "1 day" if count == 1 else f"{count} days"
+
+
 class Settings(QDialog):
-    def __init__(self, cfg):
+    def __init__(self, cfg, streak=0):
         super().__init__()
+        self.streak = streak
         self.setWindowTitle("Sip Pet settings")
         self.setObjectName("settings")
         self.setStyleSheet(f"QDialog#settings {{ background: {theme.NIGHT}; }}")
@@ -146,6 +151,9 @@ class Settings(QDialog):
         hint = QLabel("Reach your goal for a campfire at the 'Until' time!",
                       wordWrap=True, alignment=Qt.AlignCenter)
         layout.addWidget(hint)
+        if self.streak:
+            layout.addWidget(QLabel(f"Current streak: {_days(self.streak)}!",
+                                    alignment=Qt.AlignCenter))
         layout.addStretch()
 
         cancel, save = PixelButton("Cancel"), PixelButton("Save", fill=theme.LEAF)
@@ -253,19 +261,28 @@ class App:
             self.tray.setToolTip("Presentation mode: the pets are hiding")
             return
         next_sip = f"Next sip: {self.due:%H:%M}" if self.due else "No reminders set"
-        self.tray.setToolTip(f"{self.today()['sips']} of {self.cfg['goal']} sips today. {next_sip}")
+        text = f"{self.today()['sips']} of {self.cfg['goal']} sips today. {next_sip}"
+        if self.streak() > 1:
+            text += f"\n{_days(self.streak())} in a row!"
+        self.tray.setToolTip(text)
+
+    def streak(self):
+        return progress.streak(self.today(), datetime.now().date())
 
     def today(self):
         """Today's progress, starting over after midnight."""
         day = datetime.now().date()
         if self.progress["day"] != day.isoformat():
-            self.progress = progress.fresh(day)
+            self.progress = progress.fresh(day, self.progress)
         return self.progress
 
     def drank(self):
         self.snoozes = 0
-        self.today()["sips"] += 1
-        progress.save(self.progress)
+        state = self.today()
+        state["sips"] += 1
+        if state["sips"] >= self.cfg["goal"]:
+            progress.record_goal(state, datetime.now().date())
+        progress.save(state)
         self.restart()
 
     def snooze(self):
@@ -284,7 +301,7 @@ class App:
         if progress.campfire_due(self.today(), self.cfg, now):
             self.progress["celebrated"] = True
             progress.save(self.progress)
-            self.campfire.celebrate(self.cfg, self.progress["sips"])
+            self.campfire.celebrate(self.cfg, self.progress["sips"], self.streak())
         elif self.due and now >= self.due:
             self.show_pet()
 
@@ -294,7 +311,7 @@ class App:
         self.pet.appear(self.cfg, self.snoozes, self.today()["sips"])
 
     def settings(self):
-        dialog = Settings(self.cfg)
+        dialog = Settings(self.cfg, self.streak())
         if dialog.exec():
             self.cfg = dialog.cfg
             schedule.save_config(self.cfg)
@@ -311,5 +328,5 @@ if __name__ == "__main__":
         app.settings()
         app.show_pet()
     if "--campfire" in sys.argv:             # a sneak peek, without earning it
-        app.campfire.celebrate(app.cfg, app.cfg["goal"])
+        app.campfire.celebrate(app.cfg, app.cfg["goal"], max(1, app.streak()))
     sys.exit(qt.exec())

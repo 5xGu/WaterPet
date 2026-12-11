@@ -3,6 +3,7 @@ import random
 from datetime import datetime
 from functools import lru_cache
 from html import escape
+from math import sin
 
 from PySide6.QtCore import QRect, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPainter, QPixmap, QTransform
@@ -57,9 +58,15 @@ def sprite_image(animal, color="", accessories=(), **pose):
     return _cached_sprite(animal, color, tuple(accessories), tuple(sorted(pose.items())))
 
 
+@lru_cache(maxsize=200)                      # scenery is repainted many times a second
+def _cached_art(rows):
+    return to_image(rows)
+
+
 def draw_art(p, rows, x, y, scale):
     """Draw pixel art with its top left corner at (x, y)."""
-    p.drawImage(QRect(x, y, len(rows[0]) * scale, len(rows) * scale), to_image(rows))
+    p.drawImage(QRect(x, y, len(rows[0]) * scale, len(rows) * scale),
+                _cached_art(tuple(map(tuple, rows))))
 
 
 def tray_icon(cfg, paused=False):
@@ -162,6 +169,42 @@ class PropView(QWidget):
         p = QPainter(self)
         for picture, x, y in self.items:
             draw_art(p, picture, x * self.scale, y * self.scale, self.scale)
+
+
+class Butterfly(QWidget):
+    """Visits once you are halfway to your goal."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.frame = 0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFixedSize(45, 36)
+        self.timer = QTimer(self, interval=60)
+        self.timer.timeout.connect(self._tick)
+        self.hide()
+
+    def start(self, area):
+        """Flutter around inside `area` (a rectangle of the parent)."""
+        self.area = area
+        self._tick()
+        self.show()
+        self.raise_()
+        self.timer.start()
+
+    def stop(self):
+        self.timer.stop()
+        self.hide()
+
+    def _tick(self):
+        self.frame += 1
+        t = self.frame * 0.06
+        x = self.area.center().x() + (self.area.width() - self.width()) / 2 * sin(t * 0.9)
+        y = self.area.center().y() + (self.area.height() - self.height()) / 2 * sin(t * 2.3)
+        self.move(round(x - self.width() / 2), round(y - self.height() / 2))
+        self.update()
+
+    def paintEvent(self, _):
+        draw_art(QPainter(self), props.butterfly(self.frame // 3 % 2 == 0), 0, 0, 3)
 
 
 class DropMeter(QWidget):
@@ -285,6 +328,10 @@ class PetWindow(QWidget):
         self.behind = []                         # props painted behind the pets
         self.meadow = Meadow()                   # placed by hand, over the pets' feet
         self.meadow.setParent(self)
+        self.butterfly = Butterfly(self)
+        self.rainbow = 0                     # how much of it has appeared, 0..12
+        self.painting = QTimer(self, interval=70)
+        self.painting.timeout.connect(self._grow_rainbow)
 
         self.walk = QVariantAnimation(self)
         self.walk.setStartValue(0.0)
@@ -468,8 +515,34 @@ class PetWindow(QWidget):
             a.update()
         self._place_pets(frame.jump, frame.props)
 
+    # ---- rewards ----------------------------------------------------------------------
+
+    def _show_rewards(self):
+        """Half the goal brings a butterfly, the whole goal a rainbow."""
+        if self.sips * 2 >= self.cfg["goal"]:
+            stage = self.stage.geometry()
+            self.butterfly.start(stage.adjusted(0, -10, 0, -stage.height() // 2))
+        if self.sips >= self.cfg["goal"] and not self.painting.isActive() and self.rainbow < 12:
+            self.painting.start()
+
+    def _hide_rewards(self):
+        self.butterfly.stop()
+        self.painting.stop()
+        self.rainbow = 0
+        self.update()
+
+    def _grow_rainbow(self):
+        self.rainbow += 1
+        if self.rainbow >= 12:
+            self.painting.stop()
+        self.update()
+
     def paintEvent(self, _):
         p = QPainter(self)
+        if self.rainbow:
+            stage = self.stage.geometry()
+            arch = props.rainbow(stage.width() // 3, stage.height() // 3, self.rainbow)
+            draw_art(p, arch, stage.x(), stage.y() + stage.height() % 3, 3)
         for picture, x, y, scale in self.behind:
             draw_art(p, picture, x, y, scale)
 
@@ -496,6 +569,7 @@ class PetWindow(QWidget):
         self.bubble.show()
         self.typing.start()
         self.doze.start()
+        self._show_rewards()
 
     def _say(self, kind, cfg=None):
         self._write(personality.line(cfg or self.cfg, kind))
@@ -549,6 +623,7 @@ class PetWindow(QWidget):
             a.mood, a.queue, a.bare = "normal", [], True
         self.bubble.hide()
         self.meadow.hide()
+        self._hide_rewards()
         self.carry.start()
         self._dangle()
 
@@ -612,6 +687,7 @@ class PetWindow(QWidget):
             timer.stop()
         self.state = "hidden"
         self.napping, self.grabbed = False, None
+        self._hide_rewards()
         for a in [self.avatar, *self.friends]:
             a.timer.stop()
         self._stand_still()
@@ -635,6 +711,8 @@ class PetWindow(QWidget):
         if happy:
             text += self._count_sip()
         self._write(text)
+        if happy:
+            self._show_rewards()
         self.typing.start()
         self.goodbye.start(4200 if happy else 2500)
 
@@ -657,6 +735,7 @@ class PetWindow(QWidget):
         self.napping = False
         self.state = "leaving"
         self.bubble.hide()
+        self._hide_rewards()
         self.rest_x = self.x()
         for a in self._pets():
             a.queue = []

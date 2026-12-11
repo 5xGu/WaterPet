@@ -21,6 +21,28 @@ class Progress(unittest.TestCase):
             self.assertEqual(progress.load(TODAY, path)["sips"], 3)
             self.assertEqual(progress.load(date(2026, 12, 12), path)["sips"], 0)
 
+    def test_streak_counts_days_in_a_row_and_forgives_weekends(self):
+        state = progress.fresh(date(2026, 12, 10))                 # a Thursday
+        progress.record_goal(state, date(2026, 12, 10))
+        progress.record_goal(state, date(2026, 12, 10))            # only once a day
+        self.assertEqual(state["streak"], 1)
+        progress.record_goal(state, date(2026, 12, 11))            # Friday
+        progress.record_goal(state, date(2026, 12, 14))            # Monday
+        self.assertEqual(state["streak"], 3)
+        self.assertEqual(progress.streak(state, date(2026, 12, 15)), 3)
+        self.assertEqual(progress.streak(state, date(2026, 12, 16)), 0)   # missed Tuesday
+        progress.record_goal(state, date(2026, 12, 16))
+        self.assertEqual(state["streak"], 1)
+
+    def test_streak_survives_the_night(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "progress.json"
+            state = progress.fresh(TODAY)
+            progress.record_goal(state, TODAY)
+            progress.save(state, path)
+            tomorrow = progress.load(date(2026, 12, 12), path)
+            self.assertEqual(progress.streak(tomorrow, date(2026, 12, 12)), 1)
+
     def test_friends_join_along_the_way(self):
         self.assertEqual([progress.friend_count(n, 6) for n in range(8)],
                          [0, 0, 1, 1, 2, 2, 2, 2])

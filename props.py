@@ -4,7 +4,7 @@ Pictures are rows of colors, like sprites.compose returns. "#aarrggbb" is see-th
 `place` also says where a travel prop belongs on its pet.
 """
 from functools import lru_cache
-from math import cos, pi, sin
+from math import atan2, cos, pi, sin
 
 from raster import ellipse, grid, paint, polygon, rect, stroke
 
@@ -174,3 +174,88 @@ def place(name, amount):
     if name == "box":
         y += round(amount * 36)                   # it drops into the ground when done
     return picture(amount), x, y, front, follows
+
+
+# ---- rewards ---------------------------------------------------------------------------
+
+RAINBOW = ["#c0ff6b7a", "#c0ffa552", "#c0ffe066", "#c07ed67a", "#c05cc2f0", "#c0a98be8"]
+
+
+@lru_cache(maxsize=None)
+def butterfly(open_wings):
+    spread = 3.4 if open_wings else 1.9
+    wing = (ellipse(7 - spread, 4, spread, 3.6, -20)
+            | ellipse(7.3 - spread * 0.75, 8.6, spread * 0.8, 2.4, 20))
+    wings = wing | wing.mirrored(7.5)
+    dots = ellipse(7 - spread, 3.6, 1.1)
+    body = {(7, y): "#4a2d52" for y in range(3, 11)}
+    feelers = {(6, 2): "#4a2d52", (5, 1): "#4a2d52", (8, 2): "#4a2d52", (9, 1): "#4a2d52"}
+    return grid(15, 12, paint(wings, "#ffb04d", [(dots | dots.mirrored(7.5), "#fff1d6")]),
+                body, feelers)
+
+
+@lru_cache(maxsize=8)
+def _arch(width, height):
+    """Every pixel of a rainbow with its angle, so that it can appear bit by bit."""
+    middle, pixels = width / 2, {}
+    for y in range(height):
+        for x in range(width):
+            dx, dy = x + 0.5 - middle, y + 0.5 - height
+            for i, color in enumerate(RAINBOW):
+                rx, ry = middle - 3 * i, height - 3 * i
+                if ((dx / rx) ** 2 + (dy / ry) ** 2 <= 1
+                        and (dx / (rx - 3)) ** 2 + (dy / (ry - 3)) ** 2 > 1):
+                    pixels[x, y] = (color, atan2(-dy, dx))
+                    break
+    return pixels
+
+
+@lru_cache(maxsize=64)
+def rainbow(width, height, step):
+    """An arch of the given size, drawn from the left up to `step` twelfths."""
+    return grid(width, height, {p: color for p, (color, angle) in _arch(width, height).items()
+                                if angle >= pi * (1 - step / 12)})
+
+
+# ---- the campfire ----------------------------------------------------------------------
+
+
+@lru_cache(maxsize=None)
+def moon():
+    crescent = ellipse(14, 14, 13) - ellipse(21, 10, 11.5)
+    return grid(28, 28, paint(crescent, "#fff1c4", line=False))
+
+
+@lru_cache(maxsize=None)
+def fire(flicker):
+    """One of four frames of a camp fire with logs and a ring of stones."""
+    a, b, c = ((0, 0, 0), (4, -3, 2), (-2, 3, -3), (2, 1, 4))[flicker % 4]
+    outer = polygon([(24 + b / 2, 5 + a), (31, 17), (37 + c / 3, 14 + b), (39, 31), (34, 42),
+                     (14, 42), (9, 31), (11 - a / 3, 16 + c), (18, 21)], 1.5)
+    middle = polygon([(25 - a / 2, 15 + b), (32, 29), (31, 39), (24, 43), (17, 39),
+                      (16, 29), (20, 23 + a)], 1.5)
+    inner = polygon([(23 + c / 2, 25 + c), (29, 35), (27, 41), (21, 41), (19, 35)], 1)
+    logs = [paint(stroke([(7, 49), (40, 40)], 3.4), "#8a5636"),
+            paint(stroke([(8, 40), (41, 49)], 3.4), "#a06a42")]
+    stones = [paint(ellipse(x, y, 4.6, 3.2), "#8f8aa6")
+              for x, y in ((5, 49), (13, 52), (24, 53), (35, 52), (43, 49))]
+    sparks = {}
+    for n, x in enumerate((13, 34, 21, 30)):
+        y = 14 - (flicker * 4 + n * 5) % 16
+        sparks[x + (flicker + n) % 3, y] = "#ffd35c"
+    return grid(48, 57,
+                paint(outer, "#ee5b3a", [(middle, "#ff9b36"), (inner, "#ffe36e")], shade=False),
+                *logs, *stones, sparks)
+
+
+@lru_cache(maxsize=None)
+def glow(strong):
+    """Warm light on the grass."""
+    layers = []
+    for rx, ry in ((44 + strong, 15), (31, 11 + strong / 2), (19, 7)):
+        layers.append({p: "#22ffaa46" for p in ellipse(46, 17, rx, ry).pixels()})
+    # stack the rings, so that the light is brightest in the middle
+    pixels = {}
+    for level, layer in zip(("#1cffaa46", "#34ffaa46", "#4cffb050"), layers):
+        pixels.update({p: level for p in layer})
+    return grid(94, 35, pixels)
