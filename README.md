@@ -1,87 +1,213 @@
 # Sip Pet
 
-A cute pixel pet that hops onto your screen and reminds you to drink.
+A tiny pixel pet that wanders onto your screen and asks you to drink some water.
+Keep drinking, and it brings friends.
 
-Pets: foxling, cat, bunny, bear, frog, penguin, axolotl, red panda, in any color.
-Accessories: party hat, glasses, bow tie, flower.
+![A pet bounds in, asks for a sip, drinks along and floats away on a balloon](docs/hello.gif)
 
-Each pet has its own personality and its own way of walking:
+Runs on Linux and Windows and lives in your system tray. Everything stays on your
+computer: no account, and the app never goes online.
 
-| Pet       | Personality              | Arrives by                      |
-|-----------|--------------------------|---------------------------------|
-| foxling   | excitable and very loyal | bounding in, tail wagging       |
-| cat       | aloof, but secretly cares| sneaking, with a sudden freeze  |
-| bunny     | shy and sweet            | lots of little hops             |
-| bear      | cozy, calm and caring    | slow, heavy steps               |
-| frog      | a water expert with puns | two enormous leaps              |
-| penguin   | a perfect gentleman      | waddling                        |
-| axolotl   | dreamy and a bit silly   | swimming through the air        |
-| red panda | very, very dramatic      | somersaults and a final jump    |
+- [Install](#install)
+- [A day with Sip Pet](#a-day-with-sip-pet)
+- [Grand entrances and exits](#grand-entrances-and-exits)
+- [Meet the pets](#meet-the-pets)
+- [When it should stay out of the way](#when-it-should-stay-out-of-the-way)
+- [For tinkerers](#for-tinkerers)
 
-Press "I drank!" and it celebrates. Press "Later" and it gets sad, and comes back
-with something more pleading. To use one fixed reminder of your own, type it into
-"Own line" in the settings.
+## Install
 
-Besides walking, they like to surprise you, from the left or the right side of the
-screen: they may fall from the sky, drift down on a balloon, peek up from below or
-around the edge, or race in. They leave by dashing off, skipping across the whole
-screen, floating away or digging into the ground.
+You need Python 3.9 or newer. The installer puts everything in your own user folder, no
+administrator rights needed. It downloads PySide6 (about 100 MB) the first time.
 
-## Presentation mode
+**Ubuntu / Linux**
 
-Giving a talk or sharing your screen? Right-click the tray icon and tick
-"Presentation mode". Anything on screen vanishes at once and nothing appears until you
-untick it. The tray icon shows a pause sign meanwhile. It is off again after a restart.
+```sh
+git clone <this repository's URL> sip-pet
+cd sip-pet
+./install.sh --autostart      # leave out --autostart to start it yourself
+```
 
-## Daily progress
+If something is missing: `sudo apt install python3-venv libxcb-cursor0`
 
-Set a daily goal in the settings (default: 8 sips). Every "I drank!" counts:
+**Windows** (in PowerShell)
 
-- a drop in the speech bubble fills up, and a new flower grows under your pet
-- at a third of your goal a friend comes along, at two thirds a second one
-  (picked at random each time, and they sit just behind your pet)
-- if you reach the goal, all eight pets meet around a campfire at your "Until" time
-  (default 16:00)
+```powershell
+git clone <this repository's URL> sip-pet
+cd sip-pet
+powershell -ExecutionPolicy Bypass -File install.ps1 -Autostart
+```
 
-"Later" costs you nothing. Progress starts over every day. To peek at the campfire
-without earning it: `.venv/bin/python main.py --campfire`
+Then start **Sip Pet** from your app menu. The first start opens the settings; after that,
+look for the little face in your system tray.
 
-## Run
+To update, pull and run the installer again. To remove it, run `./install.sh --uninstall`
+(Windows: `install.ps1 -Uninstall`). Your settings are kept in the `.sip-pet` folder in
+your home directory.
 
-Ubuntu:
+## A day with Sip Pet
 
-    sudo apt install python3-venv libxcb-cursor0
-    python3 -m venv .venv
-    .venv/bin/pip install PySide6
-    .venv/bin/python main.py
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/first-visit.png" alt="A fox-like pet with a glass of water and a speech bubble"><br>
+<b>The first visit.</b> Your pet comes in and asks nicely. The drops are today's goal,
+all still empty. Press <b>I drank!</b> or <b>Later</b>.
+</td>
+<td width="50%" valign="top">
+<img src="docs/cheers.png" alt="Two pets drinking from their glasses"><br>
+<b>Cheers!</b> When you drink, they drink with you. A drop fills up and a flower sprouts
+in the grass. From a third of your goal, a friend comes along.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/later.png" alt="A pet with teary eyes"><br>
+<b>"Later."</b> No penalty, but look at that face. It comes back after ten minutes (you
+choose how long) and pleads a little harder.
+</td>
+<td valign="top">
+<img src="docs/nap.png" alt="A cat sleeping next to its glass"><br>
+<b>Stuck in a meeting?</b> Ignore it, and after a minute and a half it dozes off. Click
+to wake it. Let it sleep, and it tiptoes away to try again later.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/petting.png" alt="A bunny with heart eyes"><br>
+<b>You can pet it.</b> Click any of them. Hearts happen.
+</td>
+<td valign="top">
+<img src="docs/carried.png" alt="A red panda being carried through the air"><br>
+<b>In the way?</b> Drag it somewhere else. It kicks its little legs, drops back to the
+floor and tells you what it thought of the flight.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/friends.png" alt="Three pets together with a butterfly"><br>
+<b>Early afternoon.</b> At two thirds there are three of you. The friends are picked at
+random, so you never know who shows up. A butterfly has been visiting since you got
+halfway.
+</td>
+<td valign="top">
+<img src="docs/goal.png" alt="Three happy pets under a rainbow"><br>
+<b>Goal reached!</b> A rainbow appears, with an invitation for tonight.
+</td>
+</tr>
+</table>
 
-Windows (PowerShell):
+### The campfire
 
-    py -m venv .venv
-    .venv\Scripts\pip install PySide6
-    .venv\Scripts\python main.py
+If you reached your goal, everybody meets around a campfire at the end of your day
+(16:00 unless you change it).
 
-The first start opens the settings. After that the app lives in the tray.
-Settings are stored in `.sip-pet/config.json` in your home folder.
+![All ten pets hop in and sit down around a campfire under the moon](docs/campfire.gif)
 
-## Tests
+Reach your goal several days in a row, and more fireflies come out each time. Weekends
+off don't break the streak. Stay a while and the pets nod off. In winter, it snows:
 
-    python -m unittest
+![The campfire in the snow, with all the pets asleep](docs/campfire-winter.png)
 
-## Files
+## Grand entrances and exits
 
-- `schedule.py`: settings and timing
-- `sprites.py`: the pixel art, drawn as text (one letter per pixel), so it is easy to edit
-- `personality.py`: everything the pets say; add your own lines here
-- `gaits.py`: how each pet walks on and off the screen
-- `pet.py`: animation and pop-up window
-- `progress.py`: today's sips and what they unlock
-- `campfire.py`: the end-of-day reward
-- `theme.py`: pixel-style buttons, panels and speech bubble
-- `main.py`: tray icon and settings dialog
-- `fonts/`: VT323 pixel font (SIL Open Font License, see `fonts/OFL.txt`)
+Every visit starts and ends differently, from the left or the right side of the screen.
+Some ways in:
+
+![Pets arriving by balloon, umbrella, soap bubble, cardboard box, puddle and puff of smoke](docs/entrances.gif)
+
+And some ways out:
+
+![Pets leaving by rocket, balloon, soap bubble, puddle, digging and puff of smoke](docs/exits.gif)
+
+There are more: they also drop from the sky, peek over the bottom edge or around the side
+of your screen, race in, skip all the way across, or simply walk, each in their own way.
+While they wait for you they look around, yawn, wiggle, wave and wink.
+
+## Meet the pets
+
+![The ten pets, and a few of them dressed up](docs/pets.png)
+
+Each has its own personality, its own lines and its own way of walking.
+
+| Pet       | Personality                | Walks by                       |
+|-----------|----------------------------|--------------------------------|
+| foxling   | excitable and very loyal   | bounding, tail wagging         |
+| cat       | aloof, but secretly cares  | sneaking, with a sudden freeze |
+| bunny     | shy and sweet              | lots of little hops            |
+| bear      | cozy, calm and caring      | slow, heavy steps              |
+| frog      | a water expert, loves puns | two enormous leaps             |
+| penguin   | a perfect gentleman        | waddling                       |
+| axolotl   | dreamy and a bit silly     | swimming through the air       |
+| red panda | very, very dramatic        | somersaults and a final jump   |
+| duckling  | tiny, curious and brave    | waddling                       |
+| otter     | playful and generous       | somersaults                    |
+
+Pick one, give it any color, and dress it up with a party hat, crown, headphones,
+glasses, bow tie, scarf or flower.
+
+![The settings window](docs/settings.png)
+
+You choose when it visits (every so many minutes between two times of day, at fixed
+times, or both) and your daily goal. If you prefer your own reminder text, type it into
+"Own line".
+
+## When it should stay out of the way
+
+Right-click the tray icon:
+
+- **Presentation mode**, for talks and screen sharing. Anything on screen vanishes at
+  once, and nothing appears until you switch it off again. The tray icon shows a pause
+  sign meanwhile. A campfire that was interrupted comes back afterwards.
+- **Quiet for 1 hour**, for a call or when you are deep in something.
+- **Show pet now**, for when you miss it.
+
+With monitors side by side, the pets come and go over an outer edge where they can, so
+they don't wander onto your other screen.
+
+## For tinkerers
+
+Run it straight from the source:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+.venv/bin/python main.py --campfire     # a sneak peek, without earning it
+.venv/bin/python -m unittest            # tests
+```
+
+All the art is drawn by code from simple rounded shapes, so there are no sprite files to
+edit. The pictures in this README are rendered from the real app:
+
+```sh
+.venv/bin/pip install pillow
+.venv/bin/python tools/make_media.py
+```
+
+| File             | What's in it                                    |
+|------------------|-------------------------------------------------|
+| `main.py`        | tray icon, settings window, reminder loop       |
+| `pet.py`         | the pop-up window: animation, petting, carrying |
+| `campfire.py`    | the end-of-day reward                           |
+| `sprites.py`     | the pets, their faces and accessories           |
+| `props.py`       | balloons, boxes, rainbows and other things      |
+| `raster.py`      | turns shapes into pixel art with outlines       |
+| `gaits.py`       | how pets walk, arrive and leave                 |
+| `antics.py`      | what they do while standing around              |
+| `personality.py` | everything they say; add your own lines here    |
+| `progress.py`    | sips, friends and streaks                       |
+| `schedule.py`    | settings and reminder times                     |
+| `theme.py`       | pixel-style buttons, panels and speech bubble   |
 
 ## Limits
 
 - The campfire only appears if the app is running that day.
-- No autostart, installer or single-instance check yet.
+- On Wayland the app runs through XWayland, because Wayland doesn't let apps place their
+  own windows.
+- Developed on Ubuntu. The Windows installer hasn't been tried on a real machine yet.
+
+## Credits
+
+Pixel font: [VT323](https://fonts.google.com/specimen/VT323), under the SIL Open Font
+License (see `fonts/OFL.txt`).
