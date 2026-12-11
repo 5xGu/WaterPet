@@ -2,6 +2,7 @@ import unittest
 
 import gaits
 import personality
+import props
 import sprites
 from schedule import DEFAULTS
 
@@ -46,6 +47,17 @@ class Gaits(unittest.TestCase):
             for gait in gaits.GAITS:
                 with self.subTest(name, gait=gait):
                     self.assertEqual(gaits.enter(name, gait, 1), gaits.REST)
+
+    def test_every_prop_used_on_the_way_can_be_drawn(self):
+        frames = [gaits.enter(name, "hop", i / 60) for name in gaits.ENTRANCES for i in range(61)]
+        frames += [gaits.leave(name, "hop", i / 60) for name in gaits.EXITS for i in range(61)]
+        used = set()
+        for frame in frames:
+            for name, amount in frame.props:
+                used.add(name)
+                picture = props.place(name, amount)[0]
+                self.assertEqual(len({len(row) for row in picture}), 1)
+        self.assertEqual(used, set(props.PROPS))
 
     def test_every_exit_starts_in_place_and_ends_out_of_sight(self):
         for name in gaits.EXITS:

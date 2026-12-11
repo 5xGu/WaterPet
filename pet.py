@@ -4,7 +4,7 @@ from datetime import datetime
 from functools import lru_cache
 from html import escape
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QRect, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
@@ -81,6 +81,7 @@ class Avatar(QWidget):
         self.pose = None                    # set while walking, None while standing
         self.mood = "normal"                # or "happy", "sad"
         self.sink = 0.0                     # how far it has disappeared into the ground
+        self.bare = False                   # leaves its glass behind while travelling
         self.timer = QTimer(self, interval=100)
         self.timer.timeout.connect(self._tick)
 
@@ -116,7 +117,7 @@ class Avatar(QWidget):
         rolling = "turn" in pose
         turn = pose.pop("turn", 0)
         image = sprite_image(self.cfg["animal"], self.cfg["color"], self.cfg["accessories"],
-                             glass=self.glass and not rolling, **pose)
+                             glass=self.glass and not rolling and not self.bare, **pose)
         if rolling:                              # rotate just the animal, in quarter turns
             side = 76                            # wide enough to include the tail
             body = image.copy(sprites.LEFT + 32 - side // 2, sprites.HEIGHT - side, side, side)
@@ -125,6 +126,22 @@ class Avatar(QWidget):
                         body.transformed(QTransform().rotate(-90 * turn)))
         else:
             p.drawImage(self.rect(), image)      # no smoothing, so pixels stay sharp
+
+
+class PropView(QWidget):
+    """Things in front of a pet: a box, a soap bubble, a cloud of smoke."""
+
+    def __init__(self, scale, parent):
+        super().__init__(parent)
+        self.scale = scale
+        self.items = []                          # (picture, x, y) in art pixels
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFixedSize(sprites.WIDTH * scale, sprites.HEIGHT * scale)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        for picture, x, y in self.items:
+            draw_art(p, picture, x * self.scale, y * self.scale, self.scale)
 
 
 class DropMeter(QWidget):
@@ -227,15 +244,19 @@ class PetWindow(QWidget):
         box.addWidget(self.buttons)
 
         self.bubble.setFixedWidth(240)
-        self.stage = QWidget()                   # the pets are placed on it by hand
-        self.friends = [Avatar(FRIEND_SCALE, glass=False, parent=self.stage)
-                        for _ in range(progress.MAX_FRIENDS)]
-        self.avatar = Avatar(parent=self.stage)  # created last, so it is in front
+        self.stage = QWidget()                   # keeps room free for the pets
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.addWidget(self.bubble, alignment=Qt.AlignHCenter)
         layout.addWidget(self.stage, alignment=Qt.AlignHCenter)
         layout.addSpacing(5)                     # room for the grass
+        # The pets are placed by hand, so that they can jump above their spot.
+        self.friends, self.fronts = [], {}
+        for _ in range(progress.MAX_FRIENDS):
+            self.friends.append(self._add_pet(FRIEND_SCALE, glass=False))
+        self.avatar = self._add_pet(SCALE)       # created last, so it is in front
+        self.spots = {}                          # where each pet stands on the stage
+        self.behind = []                         # props painted behind the pets
         self.meadow = Meadow()                   # placed by hand, over the pets' feet
         self.meadow.setParent(self)
 
@@ -253,10 +274,14 @@ class PetWindow(QWidget):
         self.cfg, self.text, self.typed = {}, "", 0
         self.gait, self.rest_x, self.floor = "hop", 0, 0
         self.entrance, self.exit = "", ""
-        self.balloon = False
         self.sips = 0
         self.last_reminder = ""
         self.side = 1                # 1 = right side of the screen, -1 = left
+
+    def _add_pet(self, scale, glass=True):
+        avatar = Avatar(scale, glass, parent=self)
+        self.fronts[avatar] = PropView(scale, self)
+        return avatar
 
     def _pets(self):
         """Your pet and the friends who came along today."""
@@ -274,10 +299,35 @@ class PetWindow(QWidget):
             width = max(width, 2 * max(map(abs, FRIEND_OFFSETS)) + friend_width)
         height = self.avatar.height()
         self.stage.setFixedSize(width, height)
-        self.avatar.move((width - self.avatar.width()) // 2, 0)
+        self.spots = {self.avatar: ((width - self.avatar.width()) // 2, 0)}
         for friend, offset in zip(self.friends, FRIEND_OFFSETS):
-            friend.move(width // 2 + offset - friend_width // 2, height - friend.height())
+            self.spots[friend] = (width // 2 + offset - friend_width // 2,
+                                  height - friend.height())
         self.setFixedWidth(width + 20)
+
+    def _place_pets(self, jump=0, scenery=()):
+        """Put every pet on its spot, `jump` pixels up, together with its props."""
+        self.behind = []
+        corner = self.stage.pos()
+        for a, front in self.fronts.items():
+            front.setVisible(not a.isHidden())
+            if a not in self.spots:
+                continue
+            x, y = corner.x() + self.spots[a][0], corner.y() + self.spots[a][1]
+            a.move(x, round(y - jump))
+            front.move(x, y)
+            front.items = []
+            for name, amount in scenery if not a.isHidden() else ():
+                picture, dx, dy, in_front, follows = props.place(name, amount)
+                rise = round(jump) if follows else 0
+                if in_front:
+                    front.move(x, y - rise)
+                    front.items.append((picture, dx, dy))
+                else:
+                    self.behind.append((picture, x + dx * a.scale, y - rise + dy * a.scale,
+                                        a.scale))
+            front.update()
+        self.update()
 
     def appear(self, cfg, snoozes=0, sips=0):
         if self.isVisible():
@@ -324,7 +374,8 @@ class PetWindow(QWidget):
             layout.invalidate()
             layout.activate()
         self.setFixedHeight(self.layout().sizeHint().height())
-        self.layout().setGeometry(self.rect())     # position the pets now, not later
+        self.layout().setGeometry(self.rect())     # lay out now, not later
+        self._place_pets()
         grass_bottom = self.stage.geometry().bottom() + 6
         self.meadow.setGeometry(10, grass_bottom - self.meadow.height(),
                                 self.width() - 20, self.meadow.height())
@@ -345,6 +396,7 @@ class PetWindow(QWidget):
 
     def _animate(self, duration):
         self.walk.stop()
+        self.meadow.hide()                       # the grass doesn't travel with them
         self.walk.setDuration(duration)
         self._walk_step(0.0)
         self.walk.start()
@@ -367,28 +419,30 @@ class PetWindow(QWidget):
         pose = frame.pose if self.side > 0 else _mirror(frame.pose)
         y = ground - frame.sky * (ground - area.top()) - frame.height
         self.move(round(x), round(y))
-        self.balloon = frame.balloon
+        # fade in and out high in the sky, instead of just popping up there
+        self.setWindowOpacity(1 - min(1.0, max(0.0, (frame.sky - 0.7) / 0.3)))
         for a in self._pets():
             a.pose = dict(pose)
             a.sink = frame.sink
+            a.bare = bool(frame.props)
             a.update()
-        self.update()
+        self._place_pets(frame.jump, frame.props)
 
     def paintEvent(self, _):
-        if not self.balloon:
-            return
-        p = QPainter(self)                           # one balloon for each pet
-        for a in self._pets():
-            corner = a.mapTo(self, QPoint(0, 0))
-            middle = corner.x() + a.width() // 2
-            top = corner.y() - 12 * a.scale
-            p.fillRect(middle - 1, top + 26 * a.scale, 3, 40 * a.scale, QColor("#2b1b2e"))
-            draw_art(p, props.balloon(), middle - 10 * a.scale, top, a.scale)
+        p = QPainter(self)
+        for picture, x, y, scale in self.behind:
+            draw_art(p, picture, x, y, scale)
+
+    def _stand_still(self):
+        for a in [self.avatar, *self.friends]:
+            a.pose, a.sink, a.bare = None, 0.0, False
+        self.setWindowOpacity(1)
+        self._place_pets()
 
     def _walk_done(self):
-        for a in self._pets():
-            a.pose = None
         if self.state == "entering":
+            self._stand_still()
+            self.meadow.show()
             self.state = "asking"
             self.bubble.show()
             self.typing.start()
@@ -401,10 +455,9 @@ class PetWindow(QWidget):
         self.typing.stop()
         self.goodbye.stop()
         self.state = "hidden"
-        self.balloon = False
         for a in [self.avatar, *self.friends]:
             a.timer.stop()
-            a.pose, a.sink = None, 0.0
+        self._stand_still()
         self.hide()
 
     def _answer(self, answer):
