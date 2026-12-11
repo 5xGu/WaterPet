@@ -9,14 +9,15 @@ import sprites
 from pet import Avatar
 from theme import INK, LEAF, PANEL_STYLE, PixelButton, PixelPanel, pixel_box
 
-WIDTH, HEIGHT = 640, 500
-SCALE = 3
+WIDTH, HEIGHT = 920, 620
+SCALE = 2
 # where each animal sits: (middle, floor). The first one is your own pet.
-SEATS = [(185, 478), (170, 322), (270, 298), (370, 298), (470, 322),
-         (82, 400), (558, 400), (455, 478)]
-STARS = [(40, 150), (95, 205), (150, 140), (235, 175), (320, 135), (405, 180),
-         (480, 145), (545, 210), (600, 160), (30, 260), (610, 275)]
-FIRE_PIXEL = 8
+SEATS = [(285, 598), (255, 355), (390, 335), (530, 335), (665, 355),
+         (150, 440), (770, 440), (120, 545), (800, 545), (635, 598)]
+STARS = [(40, 150), (95, 205), (150, 130), (235, 175), (320, 135), (405, 180),
+         (480, 145), (545, 120), (600, 165), (30, 260), (690, 135), (760, 195),
+         (835, 140), (885, 240), (460, 215)]
+FIRE_PIXEL = 9
 FLAME_COLORS = {"r": "#e0503a", "o": "#f59a36", "y": "#ffe36e", "L": "#8a5a3b", "l": "#5c3a28"}
 LOGS = ["Ll.........lL", ".LLLl...lLLL.", "...lLLLLLl...", ".LLLl...lLLL.", "Ll.........lL"]
 FLAMES = [
@@ -51,7 +52,7 @@ class Fire(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
         self.frame = 0
-        self.setGeometry(WIDTH // 2 - 52, 310, 13 * FIRE_PIXEL, 13 * FIRE_PIXEL)
+        self.setGeometry(WIDTH // 2 - 13 * FIRE_PIXEL // 2, 365, 13 * FIRE_PIXEL, 13 * FIRE_PIXEL)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -101,7 +102,7 @@ class Campfire(QWidget):
         order = sorted(range(len(SEATS)), key=lambda i: SEATS[i][1])
         self.fire = None
         for i in order:
-            if self.fire is None and SEATS[i][1] > 380:
+            if self.fire is None and SEATS[i][1] > 480:
                 self.fire = Fire(self)
                 self.fire.show()
             avatar = Avatar(SCALE, glass=False, parent=self)
@@ -151,6 +152,6 @@ class Campfire(QWidget):
         for i, (x, y) in enumerate(STARS):
             size = 3 if (i + twinkle) % 5 else 6
             p.fillRect(x, y, size, size, QColor("#fff1d6"))
-        p.fillRect(6, 270, WIDTH - 12, HEIGHT - 276, QColor("#3f5c45"))         # meadow
+        p.fillRect(6, 280, WIDTH - 12, HEIGHT - 286, QColor("#3f5c45"))         # meadow
         glow = 6 * (twinkle % 2)
-        p.fillRect(WIDTH // 2 - 90 - glow, 385, 180 + 2 * glow, 36, QColor(255, 170, 70, 60))
+        p.fillRect(WIDTH // 2 - 110 - glow, 450, 220 + 2 * glow, 40, QColor(255, 170, 70, 60))

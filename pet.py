@@ -1,6 +1,7 @@
 """The animal on screen: sprite rendering and the pop-up window it walks in with."""
 import random
 from datetime import datetime
+from functools import lru_cache
 from html import escape
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
@@ -10,33 +11,58 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 import gaits
 import personality
 import progress
+import props
 import sprites
 from theme import LEAF, PANEL_STYLE, PixelButton, PixelPanel
 
 QWIDGETSIZE_MAX = 16777215                  # Qt's "no limit"
-SCALE = 5                                   # screen pixels per sprite pixel
-FRIEND_SCALE = 4
-FRIEND_OFFSET = 90                          # from the main pet's middle to a friend's
+SCALE = 3                                   # screen pixels per sprite pixel
+FRIEND_SCALE = 2
+# from the main pet's middle to a friend's: right, and left (further, clear of the glass)
+FRIEND_OFFSETS = (104, -140)
 IDLE_HOP = [0, 0, 0, 0, 0, 0, 0, 1, 2, 1]   # height of the animal in each frame
 HAPPY_HOP = [0, 2, 4, 2]
 REST_MARGIN = 120                           # distance from the right screen edge
 
 
+@lru_cache(maxsize=None)
+def _rgba(color):
+    """"#rrggbb" or "#aarrggbb" as four bytes."""
+    value = bytes.fromhex(color[1:])
+    return value + b"\xff" if len(value) == 3 else value[1:] + value[:1]
+
+
+def to_image(rows):
+    """Rows of colors as an image, one image pixel per art pixel."""
+    width, height = len(rows[0]), len(rows)
+    data = bytearray(width * height * 4)
+    for y, row in enumerate(rows):
+        for x, color in enumerate(row):
+            if color:
+                i = (y * width + x) * 4
+                data[i:i + 4] = _rgba(color)
+    return QImage(bytes(data), width, height, width * 4, QImage.Format_RGBA8888).copy()
+
+
+@lru_cache(maxsize=600)                      # animations repeat the same few poses
+def _cached_sprite(animal, color, accessories, pose):
+    return to_image(sprites.compose(animal, color, accessories, **dict(pose)))
+
+
 def sprite_image(animal, color="", accessories=(), **pose):
-    """The sprite at its real size, one image pixel per art pixel."""
-    image = QImage(sprites.WIDTH, sprites.HEIGHT, QImage.Format_ARGB32)
-    image.fill(Qt.transparent)
-    for y, row in enumerate(sprites.compose(animal, color, accessories, **pose)):
-        for x, value in enumerate(row):
-            if value:
-                image.setPixelColor(x, y, QColor(value))
-    return image
+    """The sprite at its real size."""
+    return _cached_sprite(animal, color, tuple(accessories), tuple(sorted(pose.items())))
+
+
+def draw_art(p, rows, x, y, scale):
+    """Draw pixel art with its top left corner at (x, y)."""
+    p.drawImage(QRect(x, y, len(rows[0]) * scale, len(rows) * scale), to_image(rows))
 
 
 def tray_icon(cfg, paused=False):
     image = sprite_image(cfg["animal"], cfg["color"], glass=False,
                          eyes="closed" if paused else "open")
-    face = QPixmap.fromImage(image.copy(sprites.LEFT, sprites.TOP, 32, 32).scaled(64, 64))
+    face = QPixmap.fromImage(image.copy(sprites.LEFT, sprites.TOP, 64, 64))
     if paused:                                   # a big pause sign in the corner
         p = QPainter(face)
         p.fillRect(28, 28, 36, 36, QColor("#2b1b2e"))
@@ -92,20 +118,13 @@ class Avatar(QWidget):
         image = sprite_image(self.cfg["animal"], self.cfg["color"], self.cfg["accessories"],
                              glass=self.glass and not rolling, **pose)
         if rolling:                              # rotate just the animal, in quarter turns
-            side = 38                            # wide enough to include the tail
-            body = image.copy(sprites.LEFT + 16 - side // 2, sprites.HEIGHT - side, side, side)
+            side = 76                            # wide enough to include the tail
+            body = image.copy(sprites.LEFT + 32 - side // 2, sprites.HEIGHT - side, side, side)
             size = side * self.scale
             p.drawImage(QRect((self.width() - size) // 2, self.height() - size, size, size),
                         body.transformed(QTransform().rotate(-90 * turn)))
         else:
             p.drawImage(self.rect(), image)      # no smoothing, so pixels stay sharp
-
-
-def _stamp(p, rows, x, y, size, colors):
-    for dy, row in enumerate(rows):
-        for dx, key in enumerate(row):
-            if key in colors:
-                p.fillRect(x + dx * size, y + dy * size, size, size, QColor(colors[key]))
 
 
 class DropMeter(QWidget):
@@ -114,7 +133,7 @@ class DropMeter(QWidget):
     def __init__(self):
         super().__init__()
         self.sips, self.goal = 0, 1
-        self.setFixedHeight(16)
+        self.setFixedHeight(24)
 
     def show_progress(self, sips, goal):
         self.sips, self.goal = sips, goal
@@ -123,13 +142,12 @@ class DropMeter(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        step = min(18, self.width() // self.goal)
-        size = 2 if step >= 11 else 1
+        step = min(20, self.width() // self.goal)
+        size = 2 if step >= 16 else 1
         left = (self.width() - step * self.goal) // 2
         for i in range(self.goal):
-            water = "#4fb4e8" if i < self.sips else "#fffaf0"
-            _stamp(p, sprites.DROP, left + i * step + (step - 5 * size) // 2, 1, size,
-                   {"O": "#2b1b2e", "u": water, "w": "#ffffff" if i < self.sips else water})
+            draw_art(p, props.drop(i < self.sips), left + i * step + (step - 9 * size) // 2,
+                     (self.height() - 12 * size) // 2, size)
 
 
 class Meadow(QWidget):
@@ -138,7 +156,7 @@ class Meadow(QWidget):
     def __init__(self):
         super().__init__()
         self.sips, self.goal = 0, 1
-        self.setFixedHeight(20)
+        self.setFixedHeight(26)
 
     def show_progress(self, sips, goal):
         self.sips, self.goal = sips, goal
@@ -149,12 +167,12 @@ class Meadow(QWidget):
             return
         p = QPainter(self)
         p.fillRect(8, self.height() - 5, self.width() - 16, 5, QColor("#5da048"))
-        slot = (self.width() - 30) / self.goal
+        p.fillRect(14, self.height() - 7, self.width() - 28, 2, QColor("#7cc45a"))
+        slot = (self.width() - 36) / self.goal
         for i in range(min(self.sips, self.goal)):
             spot = i * 5 % self.goal if self.goal % 5 else i      # scatter them
-            color = sprites.BLOSSOM_COLORS[i % len(sprites.BLOSSOM_COLORS)]
-            _stamp(p, sprites.BLOSSOM, 10 + int(spot * slot), 3, 3,
-                   {"#": color, "y": "#ffb43c", "g": "#3d7a34"})
+            color = props.BLOSSOM_COLORS[i % len(props.BLOSSOM_COLORS)]
+            draw_art(p, props.blossom(color), 10 + int(spot * slot), 0, 2)
 
 
 def _mirror(pose):
@@ -251,13 +269,14 @@ class PetWindow(QWidget):
                 friend.configure({**self.cfg, "animal": names[i], "color": "", "accessories": []})
                 friend.frame = 13 * (i + 1)          # so they don't blink in unison
         friend_width = self.friends[0].width()
-        width = max(240, 2 * FRIEND_OFFSET + friend_width) if names else 240
+        width = self.avatar.width()
+        if names:
+            width = max(width, 2 * max(map(abs, FRIEND_OFFSETS)) + friend_width)
         height = self.avatar.height()
         self.stage.setFixedSize(width, height)
         self.avatar.move((width - self.avatar.width()) // 2, 0)
-        for friend, direction in zip(self.friends, (1, -1)):    # first right, then left
-            friend.move(width // 2 + direction * FRIEND_OFFSET - friend_width // 2,
-                        height - friend.height())
+        for friend, offset in zip(self.friends, FRIEND_OFFSETS):
+            friend.move(width // 2 + offset - friend_width // 2, height - friend.height())
         self.setFixedWidth(width + 20)
 
     def appear(self, cfg, snoozes=0, sips=0):
@@ -362,10 +381,9 @@ class PetWindow(QWidget):
         for a in self._pets():
             corner = a.mapTo(self, QPoint(0, 0))
             middle = corner.x() + a.width() // 2
-            top = corner.y() - 75
-            p.fillRect(middle - 1, top + 45, 3, 100, QColor("#2b1b2e"))
-            _stamp(p, sprites.BALLOON, middle - 22, top, 5,
-                   {"O": "#2b1b2e", "r": "#e5484d", "w": "#ffb3b5"})
+            top = corner.y() - 12 * a.scale
+            p.fillRect(middle - 1, top + 26 * a.scale, 3, 40 * a.scale, QColor("#2b1b2e"))
+            draw_art(p, props.balloon(), middle - 10 * a.scale, top, a.scale)
 
     def _walk_done(self):
         for a in self._pets():

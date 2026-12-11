@@ -72,7 +72,7 @@ class Settings(QDialog):
 
     def _pet_panel(self):
         panel, layout = _panel("YOUR PET")
-        self.preview = Avatar()
+        self.preview = Avatar(2)
         self.preview.timer.start()
         layout.addWidget(self.preview, alignment=Qt.AlignHCenter)
         self.about = QLabel(alignment=Qt.AlignCenter)
@@ -85,10 +85,10 @@ class Settings(QDialog):
             tile = PixelButton(name, checkable=True)
             thumbnail = sprite_image(name, glass=False)
             tile.picture = QPixmap.fromImage(
-                thumbnail.scaled(sprites.WIDTH * 2, sprites.HEIGHT * 2))
+                thumbnail.copy(sprites.LEFT - 4, sprites.TOP - 12, 72, 76))
             tile.clicked.connect(lambda _=False, n=name: self.pick_animal(n))
             self.animals[name] = tile
-            grid.addWidget(tile, i // 4, i % 4)
+            grid.addWidget(tile, i // 5, i % 5)
         layout.addLayout(grid)
 
         colors = QHBoxLayout()
@@ -107,13 +107,14 @@ class Settings(QDialog):
         colors.addWidget(more)
         layout.addLayout(colors)
 
-        accessories = QHBoxLayout()
+        accessories = QGridLayout()
+        accessories.setSpacing(6)
         self.boxes = {}
-        for name in sprites.ACCESSORIES:
+        for i, name in enumerate(sprites.ACCESSORIES):
             self.boxes[name] = PixelButton(name, checkable=True)
             self.boxes[name].setChecked(name in self.cfg["accessories"])
             self.boxes[name].toggled.connect(self.refresh)
-            accessories.addWidget(self.boxes[name])
+            accessories.addWidget(self.boxes[name], i // 4, i % 4)
         layout.addLayout(accessories)
         return panel
 
