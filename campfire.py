@@ -16,7 +16,7 @@ import personality
 import props
 import sprites
 from pet import Avatar, draw_art
-from theme import INK, LEAF, PANEL_STYLE, PixelButton, PixelPanel, pixel_box
+from theme import INK, LEAF, OVERLAY, PANEL_STYLE, PixelButton, PixelPanel, pixel_box
 
 WIDTH, HEIGHT = 920, 620
 HORIZON = 280
@@ -50,9 +50,10 @@ class Campfire(QWidget):
     closed = Signal()
 
     def __init__(self):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        super().__init__(None, OVERLAY)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.setFixedSize(WIDTH, HEIGHT)
 
         self.pets = []                        # (avatar, seat, gait, delay in ms)

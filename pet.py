@@ -15,7 +15,7 @@ import personality
 import progress
 import props
 import sprites
-from theme import LEAF, PANEL_STYLE, PixelButton, PixelPanel
+from theme import LEAF, OVERLAY, PANEL_STYLE, PixelButton, PixelPanel
 
 QWIDGETSIZE_MAX = 16777215                  # Qt's "no limit"
 SCALE = 3                                   # screen pixels per sprite pixel
@@ -291,9 +291,10 @@ class PetWindow(QWidget):
     ignored = Signal()
 
     def __init__(self):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        super().__init__(None, OVERLAY)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)    # don't steal typing focus
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)  # macOS would hide it otherwise
 
         self.bubble = PixelPanel(tail=True)
         self.bubble.setStyleSheet(PANEL_STYLE)

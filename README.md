@@ -5,7 +5,7 @@ Keep drinking, and it brings friends.
 
 ![A pet bounds in, asks for a sip, drinks along and floats away on a balloon](docs/hello.gif)
 
-Runs on Linux and Windows and lives in your system tray. Everything stays on your
+Runs on Linux, macOS and Windows and lives in your system tray. Everything stays on your
 computer: no account, and the app never goes online.
 
 - [Install](#install)
@@ -30,6 +30,17 @@ cd sip-pet
 
 If something is missing: `sudo apt install python3-venv libxcb-cursor0`
 
+**macOS** (in Terminal)
+
+```sh
+git clone https://github.com/5xGu/WaterPet.git sip-pet
+cd sip-pet
+./install-mac.sh --autostart  # leave out --autostart to start it yourself
+```
+
+If Python is missing or too old: `brew install python`, or get it from
+[python.org](https://www.python.org/downloads/).
+
 **Windows** (in PowerShell)
 
 ```powershell
@@ -38,12 +49,17 @@ cd sip-pet
 powershell -ExecutionPolicy Bypass -File install.ps1 -Autostart
 ```
 
-Then start **Sip Pet** from your app menu. The first start opens the settings; after that,
-look for the little face in your system tray.
+Then start **Sip Pet** from your app menu (on a Mac, with Spotlight). The first start
+opens the settings; after that, look for the little face in your system tray, or in the
+menu bar on a Mac.
 
-To update, pull and run the installer again. To remove it, run `./install.sh --uninstall`
-(Windows: `install.ps1 -Uninstall`). Your settings are kept in the `.sip-pet` folder in
-your home directory.
+To update, pull and run the installer again. To remove it:
+
+- Linux: `./install.sh --uninstall`
+- macOS: `./install-mac.sh --uninstall`
+- Windows: `powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall`
+
+Your settings are kept in the `.sip-pet` folder in your home directory.
 
 ## A day with Sip Pet
 
@@ -156,7 +172,7 @@ Your sips start over at 4 a.m., so a late night still counts for the day before.
 
 ## When it should stay out of the way
 
-Right-click the tray icon:
+Right-click the tray icon (on a Mac, click it in the menu bar):
 
 - **Presentation mode**, for talks and screen sharing. Anything on screen vanishes at
   once, and nothing appears until you switch it off again. The tray icon shows a pause
@@ -207,7 +223,8 @@ edit. The pictures in this README are rendered from the real app:
 - The campfire only appears if the app is running that day.
 - On Wayland the app runs through XWayland, because Wayland doesn't let apps place their
   own windows.
-- Developed on Ubuntu. The Windows installer hasn't been tried on a real machine yet.
+- Developed on Ubuntu. The macOS and Windows installers haven't been tried on a real
+  machine yet.
 
 ## License and credits
 

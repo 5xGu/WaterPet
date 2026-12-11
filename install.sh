@@ -7,6 +7,7 @@
 set -euo pipefail
 
 source_dir=$(cd "$(dirname "$0")" && pwd)
+if [ "$(uname)" = Darwin ]; then exec "$source_dir/install-mac.sh" "$@"; fi
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 app=$data/sip-pet
 launcher=$HOME/.local/bin/sip-pet

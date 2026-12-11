@@ -13,6 +13,9 @@ NIGHT = "#4a3563"
 WATER = "#8ed8f0"
 LEAF = "#a9de7c"
 CORAL = "#e0664f"
+# a see-through window floating above the others (without the shadow macOS would add)
+OVERLAY = (Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+           | Qt.NoDropShadowWindowHint)
 
 PANEL_STYLE = f"""
 QLabel, QCheckBox {{ color: {INK}; background: transparent; }}
