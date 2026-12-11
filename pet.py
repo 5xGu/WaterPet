@@ -1,0 +1,426 @@
+"""The animal on screen: sprite rendering and the pop-up window it walks in with."""
+import random
+from datetime import datetime
+from html import escape
+
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+import gaits
+import personality
+import progress
+import sprites
+from theme import LEAF, PANEL_STYLE, PixelButton, PixelPanel
+
+QWIDGETSIZE_MAX = 16777215                  # Qt's "no limit"
+SCALE = 5                                   # screen pixels per sprite pixel
+FRIEND_SCALE = 4
+FRIEND_OFFSET = 90                          # from the main pet's middle to a friend's
+IDLE_HOP = [0, 0, 0, 0, 0, 0, 0, 1, 2, 1]   # height of the animal in each frame
+HAPPY_HOP = [0, 2, 4, 2]
+REST_MARGIN = 120                           # distance from the right screen edge
+
+
+def sprite_image(animal, color="", accessories=(), **pose):
+    """The sprite at its real size, one image pixel per art pixel."""
+    image = QImage(sprites.WIDTH, sprites.HEIGHT, QImage.Format_ARGB32)
+    image.fill(Qt.transparent)
+    for y, row in enumerate(sprites.compose(animal, color, accessories, **pose)):
+        for x, value in enumerate(row):
+            if value:
+                image.setPixelColor(x, y, QColor(value))
+    return image
+
+
+def tray_icon(cfg, paused=False):
+    image = sprite_image(cfg["animal"], cfg["color"], glass=False,
+                         eyes="closed" if paused else "open")
+    face = QPixmap.fromImage(image.copy(sprites.LEFT, sprites.TOP, 32, 32).scaled(64, 64))
+    if paused:                                   # a big pause sign in the corner
+        p = QPainter(face)
+        p.fillRect(28, 28, 36, 36, QColor("#2b1b2e"))
+        for x in (36, 49):
+            p.fillRect(x, 35, 8, 22, QColor("#fff1d6"))
+        p.end()
+    return QIcon(face)
+
+
+class Avatar(QWidget):
+    def __init__(self, scale=SCALE, glass=True, parent=None):
+        super().__init__(parent)
+        self.scale, self.glass = scale, glass
+        self.setFixedSize(sprites.WIDTH * scale, sprites.HEIGHT * scale)
+        self.cfg, self.frame = {}, 0
+        self.pose = None                    # set while walking, None while standing
+        self.mood = "normal"                # or "happy", "sad"
+        self.sink = 0.0                     # how far it has disappeared into the ground
+        self.timer = QTimer(self, interval=100)
+        self.timer.timeout.connect(self._tick)
+
+    def configure(self, cfg):
+        self.cfg = cfg
+        self.update()
+
+    def _tick(self):
+        self.frame += 1
+        self.update()
+
+    def _current_pose(self):
+        if self.pose is None:
+            happy = self.mood == "happy"
+            hops = HAPPY_HOP if happy else IDLE_HOP
+            pose = {"lift": hops[self.frame % len(hops)],
+                    "wag": self.frame // (1 if happy else 5) % 2,
+                    "eyes": "closed" if self.frame % 35 >= 33 else "open"}
+        else:
+            pose = dict(self.pose)
+        if self.mood != "normal":
+            pose["eyes"] = self.mood
+        if self.mood == "happy":
+            pose["hearts"] = self.frame
+        return pose
+
+    def paintEvent(self, _):
+        if not self.cfg:
+            return
+        p = QPainter(self)
+        p.translate(0, round(self.sink * self.height()))
+        pose = self._current_pose()
+        rolling = "turn" in pose
+        turn = pose.pop("turn", 0)
+        image = sprite_image(self.cfg["animal"], self.cfg["color"], self.cfg["accessories"],
+                             glass=self.glass and not rolling, **pose)
+        if rolling:                              # rotate just the animal, in quarter turns
+            side = 38                            # wide enough to include the tail
+            body = image.copy(sprites.LEFT + 16 - side // 2, sprites.HEIGHT - side, side, side)
+            size = side * self.scale
+            p.drawImage(QRect((self.width() - size) // 2, self.height() - size, size, size),
+                        body.transformed(QTransform().rotate(-90 * turn)))
+        else:
+            p.drawImage(self.rect(), image)      # no smoothing, so pixels stay sharp
+
+
+def _stamp(p, rows, x, y, size, colors):
+    for dy, row in enumerate(rows):
+        for dx, key in enumerate(row):
+            if key in colors:
+                p.fillRect(x + dx * size, y + dy * size, size, size, QColor(colors[key]))
+
+
+class DropMeter(QWidget):
+    """One drop per sip of the daily goal; the ones you drank are full."""
+
+    def __init__(self):
+        super().__init__()
+        self.sips, self.goal = 0, 1
+        self.setFixedHeight(16)
+
+    def show_progress(self, sips, goal):
+        self.sips, self.goal = sips, goal
+        self.setToolTip(f"{sips} of {goal} sips today")
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        step = min(18, self.width() // self.goal)
+        size = 2 if step >= 11 else 1
+        left = (self.width() - step * self.goal) // 2
+        for i in range(self.goal):
+            water = "#4fb4e8" if i < self.sips else "#fffaf0"
+            _stamp(p, sprites.DROP, left + i * step + (step - 5 * size) // 2, 1, size,
+                   {"O": "#2b1b2e", "u": water, "w": "#ffffff" if i < self.sips else water})
+
+
+class Meadow(QWidget):
+    """Grass under the pets. Each sip of the day grows one more flower."""
+
+    def __init__(self):
+        super().__init__()
+        self.sips, self.goal = 0, 1
+        self.setFixedHeight(20)
+
+    def show_progress(self, sips, goal):
+        self.sips, self.goal = sips, goal
+        self.update()
+
+    def paintEvent(self, _):
+        if not self.sips:
+            return
+        p = QPainter(self)
+        p.fillRect(8, self.height() - 5, self.width() - 16, 5, QColor("#5da048"))
+        slot = (self.width() - 30) / self.goal
+        for i in range(min(self.sips, self.goal)):
+            spot = i * 5 % self.goal if self.goal % 5 else i      # scatter them
+            color = sprites.BLOSSOM_COLORS[i % len(sprites.BLOSSOM_COLORS)]
+            _stamp(p, sprites.BLOSSOM, 10 + int(spot * slot), 3, 3,
+                   {"#": color, "y": "#ffb43c", "g": "#3d7a34"})
+
+
+def _mirror(pose):
+    """The same pose, facing the other way."""
+    flipped = dict(pose)
+    for key in ("lean", "step"):
+        if key in flipped:
+            flipped[key] = -flipped[key]
+    if "turn" in flipped:
+        flipped["turn"] = -flipped["turn"] % 4
+    return flipped
+
+
+def _pick(options, last):
+    """A random entrance or exit, never the same twice in a row."""
+    return random.choice([name for name in options if name != last])
+
+
+class PetWindow(QWidget):
+    """Comes in, says something, waits for an answer, reacts and leaves."""
+
+    drank = Signal()
+    snoozed = Signal()
+
+    def __init__(self):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)    # don't steal typing focus
+
+        self.bubble = PixelPanel(tail=True)
+        self.bubble.setStyleSheet(PANEL_STYLE)
+        policy = self.bubble.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)     # the pet stays put while it is hidden
+        self.bubble.setSizePolicy(policy)
+        box = QVBoxLayout(self.bubble)
+        box.setContentsMargins(15, 14, 15, 26)
+        box.setSpacing(10)
+        self.label = QLabel(wordWrap=True, alignment=Qt.AlignCenter, textFormat=Qt.RichText)
+        self.label.setStyleSheet("font-size: 24px;")
+        self.label.setFixedWidth(210)
+        box.addWidget(self.label)
+        self.meter = DropMeter()
+        box.addWidget(self.meter)
+
+        self.buttons = QWidget()
+        row = QHBoxLayout(self.buttons)
+        row.setContentsMargins(0, 0, 0, 0)
+        for text, fill, answer in (("I drank!", LEAF, "happy"), ("Later", None, "later")):
+            button = PixelButton(text, fill=fill) if fill else PixelButton(text)
+            button.clicked.connect(lambda _=False, a=answer: self._answer(a))
+            row.addWidget(button)
+        box.addWidget(self.buttons)
+
+        self.bubble.setFixedWidth(240)
+        self.stage = QWidget()                   # the pets are placed on it by hand
+        self.friends = [Avatar(FRIEND_SCALE, glass=False, parent=self.stage)
+                        for _ in range(progress.MAX_FRIENDS)]
+        self.avatar = Avatar(parent=self.stage)  # created last, so it is in front
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.addWidget(self.bubble, alignment=Qt.AlignHCenter)
+        layout.addWidget(self.stage, alignment=Qt.AlignHCenter)
+        layout.addSpacing(5)                     # room for the grass
+        self.meadow = Meadow()                   # placed by hand, over the pets' feet
+        self.meadow.setParent(self)
+
+        self.walk = QVariantAnimation(self)
+        self.walk.setStartValue(0.0)
+        self.walk.setEndValue(1.0)
+        self.walk.valueChanged.connect(self._walk_step)
+        self.walk.finished.connect(self._walk_done)
+        self.typing = QTimer(self, interval=30)
+        self.typing.timeout.connect(self._type)
+        self.goodbye = QTimer(self, singleShot=True, interval=2500)
+        self.goodbye.timeout.connect(self._leave)
+
+        self.state = "hidden"    # hidden, entering, asking, reacting, leaving
+        self.cfg, self.text, self.typed = {}, "", 0
+        self.gait, self.rest_x, self.floor = "hop", 0, 0
+        self.entrance, self.exit = "", ""
+        self.balloon = False
+        self.sips = 0
+        self.last_reminder = ""
+        self.side = 1                # 1 = right side of the screen, -1 = left
+
+    def _pets(self):
+        """Your pet and the friends who came along today."""
+        return [self.avatar] + [f for f in self.friends if not f.isHidden()]
+
+    def _invite(self, names):
+        for i, friend in enumerate(self.friends):
+            friend.setVisible(i < len(names))
+            if i < len(names):
+                friend.configure({**self.cfg, "animal": names[i], "color": "", "accessories": []})
+                friend.frame = 13 * (i + 1)          # so they don't blink in unison
+        friend_width = self.friends[0].width()
+        width = max(240, 2 * FRIEND_OFFSET + friend_width) if names else 240
+        height = self.avatar.height()
+        self.stage.setFixedSize(width, height)
+        self.avatar.move((width - self.avatar.width()) // 2, 0)
+        for friend, direction in zip(self.friends, (1, -1)):    # first right, then left
+            friend.move(width // 2 + direction * FRIEND_OFFSET - friend_width // 2,
+                        height - friend.height())
+        self.setFixedWidth(width + 20)
+
+    def appear(self, cfg, snoozes=0, sips=0):
+        if self.isVisible():
+            return
+        self.cfg = cfg
+        self.gait = personality.get(cfg)["gait"]
+        self.avatar.configure(cfg)
+        self.sips = sips
+        self._invite(progress.friends(cfg, sips))
+        for a in self._pets():
+            a.mood = "sad" if snoozes else "normal"
+        self.meter.show_progress(sips, cfg["goal"])
+        self.meadow.show_progress(sips, cfg["goal"])
+        self.buttons.show()
+        text = personality.line(cfg, "insist" if snoozes else "remind",
+                                self.last_reminder, datetime.now().hour)
+        self.last_reminder = text
+        self._write(text)
+        self.bubble.hide()                       # it speaks once it has arrived
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        self.floor = area.bottom()
+        self.side = random.choice((1, -1))
+        if self.side > 0:
+            self.rest_x = area.right() - self.width() - REST_MARGIN
+        else:
+            self.rest_x = area.left() + REST_MARGIN
+        self.state = "entering"
+        self.entrance = _pick(gaits.ENTRANCES, self.entrance)
+        self._animate(gaits.enter_duration(self.entrance, self.gait))
+        self.show()
+        for a in self._pets():
+            a.timer.start()
+
+    def _write(self, text):
+        """Prepare a new line of speech and resize the window to fit it."""
+        self.text, self.typed = text, 0
+        self._show_typed()
+        # Qt underestimates wrapped text, so give the label exactly the height it needs
+        self.label.ensurePolished()
+        self.label.setMinimumHeight(0)
+        self.label.setMaximumHeight(QWIDGETSIZE_MAX)
+        self.label.setFixedHeight(self.label.heightForWidth(self.label.width()))
+        for layout in (self.bubble.layout(), self.layout()):
+            layout.invalidate()
+            layout.activate()
+        self.setFixedHeight(self.layout().sizeHint().height())
+        self.layout().setGeometry(self.rect())     # position the pets now, not later
+        grass_bottom = self.stage.geometry().bottom() + 6
+        self.meadow.setGeometry(10, grass_bottom - self.meadow.height(),
+                                self.width() - 20, self.meadow.height())
+        self.meadow.raise_()
+        if self.state != "hidden":
+            self.move(self.x(), self.floor - self.height())
+
+    def _show_typed(self):
+        # the rest of the line is there but invisible, so words don't jump while typing
+        done, rest = escape(self.text[:self.typed]), escape(self.text[self.typed:])
+        self.label.setText(f'{done}<span style="color: transparent">{rest}</span>')
+
+    def _type(self):
+        self.typed += 1
+        self._show_typed()
+        if self.typed >= len(self.text):
+            self.typing.stop()
+
+    def _animate(self, duration):
+        self.walk.stop()
+        self.walk.setDuration(duration)
+        self._walk_step(0.0)
+        self.walk.start()
+
+    def _walk_step(self, t):
+        if self.state == "leaving":
+            frame = gaits.leave(self.exit, self.gait, t)
+        else:
+            frame = gaits.enter(self.entrance, self.gait, t)
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        ground = self.floor - self.height()          # window position when standing
+        off_right, off_left = area.right() + 1, area.left() - self.width()
+        near, far = (off_right, off_left) if self.side > 0 else (off_left, off_right)
+        if frame.edge is not None:
+            x = near - self.side * frame.edge * self.width()
+        elif frame.across:
+            x = self.rest_x + frame.across * (far - self.rest_x)
+        else:
+            x = self.rest_x + frame.away * (near - self.rest_x)
+        pose = frame.pose if self.side > 0 else _mirror(frame.pose)
+        y = ground - frame.sky * (ground - area.top()) - frame.height
+        self.move(round(x), round(y))
+        self.balloon = frame.balloon
+        for a in self._pets():
+            a.pose = dict(pose)
+            a.sink = frame.sink
+            a.update()
+        self.update()
+
+    def paintEvent(self, _):
+        if not self.balloon:
+            return
+        p = QPainter(self)                           # one balloon for each pet
+        for a in self._pets():
+            corner = a.mapTo(self, QPoint(0, 0))
+            middle = corner.x() + a.width() // 2
+            top = corner.y() - 75
+            p.fillRect(middle - 1, top + 45, 3, 100, QColor("#2b1b2e"))
+            _stamp(p, sprites.BALLOON, middle - 22, top, 5,
+                   {"O": "#2b1b2e", "r": "#e5484d", "w": "#ffb3b5"})
+
+    def _walk_done(self):
+        for a in self._pets():
+            a.pose = None
+        if self.state == "entering":
+            self.state = "asking"
+            self.bubble.show()
+            self.typing.start()
+        elif self.state == "leaving":
+            self.dismiss()
+
+    def dismiss(self):
+        """Disappear at once."""
+        self.walk.stop()
+        self.typing.stop()
+        self.goodbye.stop()
+        self.state = "hidden"
+        self.balloon = False
+        for a in [self.avatar, *self.friends]:
+            a.timer.stop()
+            a.pose, a.sink = None, 0.0
+        self.hide()
+
+    def _answer(self, answer):
+        if self.state != "asking":
+            return
+        self.state = "reacting"
+        happy = answer == "happy"
+        (self.drank if happy else self.snoozed).emit()
+        for a in self._pets():
+            a.mood = "happy" if happy else "sad"
+        self.buttons.hide()
+        text = personality.line(self.cfg, answer)
+        if happy:
+            text += self._count_sip()
+        self._write(text)
+        self.typing.start()
+        self.goodbye.start()
+
+    def _count_sip(self):
+        """Show the new sip and return news about what it unlocked."""
+        goal = self.cfg["goal"]
+        before, self.sips = self.sips, self.sips + 1
+        self.meter.show_progress(self.sips, goal)
+        self.meadow.show_progress(self.sips, goal)
+        if before < goal <= self.sips:
+            return " Goal reached! Campfire tonight!"
+        if progress.friend_count(self.sips, goal) > progress.friend_count(before, goal):
+            return " A friend is joining next time!"
+        return ""
+
+    def _leave(self):
+        self.typing.stop()
+        self.state = "leaving"
+        self.bubble.hide()
+        self.rest_x = self.x()
+        self.exit = _pick(gaits.EXITS, self.exit)
+        self._animate(gaits.leave_duration(self.exit, self.gait))

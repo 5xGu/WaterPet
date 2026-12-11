@@ -1,0 +1,61 @@
+import unittest
+
+import gaits
+import personality
+import sprites
+from schedule import DEFAULTS
+
+
+class Personality(unittest.TestCase):
+    def test_every_pet_has_a_voice_and_a_gait(self):
+        self.assertEqual(set(personality.PETS), set(sprites.SPECIES))
+        for name, pet in personality.PETS.items():
+            with self.subTest(name):
+                self.assertIn(pet["gait"], gaits.GAITS)
+                for kind in ("remind", "insist", "happy", "later"):
+                    self.assertGreaterEqual(len(pet[kind]), 2)
+                self.assertTrue(pet["campfire"])
+
+    def test_does_not_repeat_itself(self):
+        first = personality.line(DEFAULTS, "remind")
+        for _ in range(50):
+            self.assertNotEqual(personality.line(DEFAULTS, "remind", avoid=first), first)
+
+    def test_own_message_replaces_reminders_only(self):
+        cfg = {**DEFAULTS, "message": "Drink, Sam!"}
+        self.assertEqual(personality.line(cfg, "remind"), "Drink, Sam!")
+        self.assertNotEqual(personality.line(cfg, "happy"), "Drink, Sam!")
+
+
+class Gaits(unittest.TestCase):
+    def test_every_gait_goes_all_the_way_and_stands_still(self):
+        for name in gaits.GAITS:
+            with self.subTest(name):
+                self.assertAlmostEqual(gaits.move(name, 0)[0], 0)
+                self.assertEqual(gaits.move(name, 1), (1.0, 0, {}))
+                last = 0
+                for i in range(201):
+                    progress, height, pose = gaits.move(name, i / 200)
+                    self.assertGreaterEqual(progress, last - 1e-9)    # never walks backwards
+                    self.assertLessEqual(progress, 1 + 1e-9)
+                    self.assertGreaterEqual(height, -1e-9)            # never under the floor
+                    last = progress
+
+    def test_every_entrance_ends_in_place(self):
+        for name in gaits.ENTRANCES:
+            for gait in gaits.GAITS:
+                with self.subTest(name, gait=gait):
+                    self.assertEqual(gaits.enter(name, gait, 1), gaits.REST)
+
+    def test_every_exit_starts_in_place_and_ends_out_of_sight(self):
+        for name in gaits.EXITS:
+            for gait in gaits.GAITS:
+                with self.subTest(name, gait=gait):
+                    start, end = gaits.leave(name, gait, 0), gaits.leave(name, gait, 1)
+                    self.assertAlmostEqual(start.away + start.across + start.sky + start.sink, 0)
+                    self.assertGreaterEqual(max(end.away, end.across, end.sky, end.sink),
+                                            1 - 1e-9)
+
+
+if __name__ == "__main__":
+    unittest.main()
