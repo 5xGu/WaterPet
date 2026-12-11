@@ -23,7 +23,7 @@ administrator rights needed. It downloads PySide6 (about 100 MB) the first time.
 **Ubuntu / Linux**
 
 ```sh
-git clone <this repository's URL> sip-pet
+git clone https://github.com/5xGu/WaterPet.git sip-pet
 cd sip-pet
 ./install.sh --autostart      # leave out --autostart to start it yourself
 ```
@@ -33,7 +33,7 @@ If something is missing: `sudo apt install python3-venv libxcb-cursor0`
 **Windows** (in PowerShell)
 
 ```powershell
-git clone <this repository's URL> sip-pet
+git clone https://github.com/5xGu/WaterPet.git sip-pet
 cd sip-pet
 powershell -ExecutionPolicy Bypass -File install.ps1 -Autostart
 ```
