@@ -9,6 +9,12 @@ import sprites
 
 FILE = schedule.CONFIG_DIR / "progress.json"
 MAX_FRIENDS = 2
+DAY_STARTS = 4       # o'clock: a late night still counts for the day before
+
+
+def day_of(now):
+    """The day that a moment counts for."""
+    return (now - timedelta(hours=DAY_STARTS)).date()
 
 
 def fresh(day, before=None):
@@ -71,7 +77,7 @@ def day_end(now, cfg):
     start, end = schedule.parse_time(cfg["active_from"]), schedule.parse_time(cfg["active_to"])
     if end <= start:                 # "00:00" or a night window: celebrate before midnight
         end = time(23, 59)
-    return datetime.combine(now.date(), end)
+    return datetime.combine(day_of(now), end)
 
 
 def campfire_due(state, cfg, now):

@@ -213,7 +213,7 @@ class App:
         self.cfg = schedule.load_config()
         self.pet = PetWindow()
         self.campfire = Campfire()
-        self.progress = progress.load(datetime.now().date())
+        self.progress = progress.load(progress.day_of(datetime.now()))
         self.snoozes = 0                     # times in a row you said "Later"
         self.pet.drank.connect(self.drank)
         self.pet.snoozed.connect(self.snooze)
@@ -292,11 +292,11 @@ class App:
         self.tray.setToolTip(text)
 
     def streak(self):
-        return progress.streak(self.today(), datetime.now().date())
+        return progress.streak(self.today(), progress.day_of(datetime.now()))
 
     def today(self):
-        """Today's progress, starting over after midnight."""
-        day = datetime.now().date()
+        """Today's progress, starting over early each morning."""
+        day = progress.day_of(datetime.now())
         if self.progress["day"] != day.isoformat():
             self.progress = progress.fresh(day, self.progress)
         return self.progress
@@ -306,7 +306,7 @@ class App:
         state = self.today()
         state["sips"] += 1
         if state["sips"] >= self.cfg["goal"]:
-            progress.record_goal(state, datetime.now().date())
+            progress.record_goal(state, progress.day_of(datetime.now()))
         progress.save(state)
         self.restart()
 

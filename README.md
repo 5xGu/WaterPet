@@ -152,6 +152,8 @@ You choose when it visits (every so many minutes between two times of day, at fi
 times, or both) and your daily goal. If you prefer your own reminder text, type it into
 "Own line".
 
+Your sips start over at 4 a.m., so a late night still counts for the day before.
+
 ## When it should stay out of the way
 
 Right-click the tray icon:

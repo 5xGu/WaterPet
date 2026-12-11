@@ -21,6 +21,16 @@ class Progress(unittest.TestCase):
             self.assertEqual(progress.load(TODAY, path)["sips"], 3)
             self.assertEqual(progress.load(date(2026, 12, 12), path)["sips"], 0)
 
+    def test_new_day_starts_at_four_in_the_morning(self):
+        self.assertEqual(progress.day_of(at(3, 59)), date(2026, 12, 10))
+        self.assertEqual(progress.day_of(at(4)), TODAY)
+        self.assertEqual(progress.day_of(at(23, 59)), TODAY)
+
+    def test_campfire_can_still_happen_after_midnight(self):
+        full = {**progress.fresh(TODAY), "sips": 8}
+        late = datetime(2026, 12, 12, 0, 30)               # still the 11th
+        self.assertTrue(progress.campfire_due(full, DEFAULTS, late))
+
     def test_streak_counts_days_in_a_row_and_forgives_weekends(self):
         state = progress.fresh(date(2026, 12, 10))                 # a Thursday
         progress.record_goal(state, date(2026, 12, 10))
