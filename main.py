@@ -209,6 +209,7 @@ class App:
         self.snoozes = 0                     # times in a row you said "Later"
         self.pet.drank.connect(self.drank)
         self.pet.snoozed.connect(self.snooze)
+        self.pet.ignored.connect(self.postpone)
 
         self.menu = QMenu()
         self.presenting = False
@@ -269,6 +270,10 @@ class App:
 
     def snooze(self):
         self.snoozes += 1
+        self.postpone()
+
+    def postpone(self):
+        """Come back a little later."""
         self.due = datetime.now() + timedelta(minutes=self.cfg["snooze_min"])
         self.update_tooltip()
 

@@ -8,6 +8,7 @@ from PySide6.QtCore import QRect, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QImage, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+import antics
 import gaits
 import personality
 import progress
@@ -23,6 +24,8 @@ FRIEND_OFFSETS = (104, -140)
 IDLE_HOP = [0, 0, 0, 0, 0, 0, 0, 1, 2, 1]   # height of the animal in each frame
 HAPPY_HOP = [0, 2, 4, 2]
 REST_MARGIN = 120                           # distance from the right screen edge
+NAP_AFTER = 90_000                          # ms without an answer before they doze off
+GIVE_UP_AFTER = 240_000                     # ms of napping before they tiptoe away
 
 
 @lru_cache(maxsize=None)
@@ -79,7 +82,9 @@ class Avatar(QWidget):
         self.setFixedSize(sprites.WIDTH * scale, sprites.HEIGHT * scale)
         self.cfg, self.frame = {}, 0
         self.pose = None                    # set while walking, None while standing
-        self.mood = "normal"                # or "happy", "sad"
+        self.mood = "normal"                # or "happy", "sad", "asleep"
+        self.queue = []                     # poses of whatever it is doing right now
+        self.boredom = random.randint(30, 80)    # ticks until it does something
         self.sink = 0.0                     # how far it has disappeared into the ground
         self.bare = False                   # leaves its glass behind while travelling
         self.timer = QTimer(self, interval=100)
@@ -89,12 +94,27 @@ class Avatar(QWidget):
         self.cfg = cfg
         self.update()
 
+    def play(self, poses):
+        self.queue = list(poses)
+        self.update()
+
     def _tick(self):
         self.frame += 1
+        if self.queue:
+            self.queue.pop(0)
+        elif self.pose is None and self.mood == "normal":
+            self.boredom -= 1
+            if self.boredom <= 0:
+                self.queue = antics.idle()
+                self.boredom = random.randint(35, 90)
         self.update()
 
     def _current_pose(self):
         if self.pose is None:
+            if self.queue:
+                return dict(self.queue[0])
+            if self.mood == "asleep":
+                return antics.asleep(self.frame)
             happy = self.mood == "happy"
             hops = HAPPY_HOP if happy else IDLE_HOP
             pose = {"lift": hops[self.frame % len(hops)],
@@ -102,7 +122,7 @@ class Avatar(QWidget):
                     "eyes": "closed" if self.frame % 35 >= 33 else "open"}
         else:
             pose = dict(self.pose)
-        if self.mood != "normal":
+        if self.mood in ("happy", "sad"):
             pose["eyes"] = self.mood
         if self.mood == "happy":
             pose["hearts"] = self.frame
@@ -174,6 +194,7 @@ class Meadow(QWidget):
         super().__init__()
         self.sips, self.goal = 0, 1
         self.setFixedHeight(26)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)     # clicks reach the pets
 
     def show_progress(self, sips, goal):
         self.sips, self.goal = sips, goal
@@ -209,10 +230,15 @@ def _pick(options, last):
 
 
 class PetWindow(QWidget):
-    """Comes in, says something, waits for an answer, reacts and leaves."""
+    """Comes in, says something, waits for an answer, reacts and leaves.
+
+    While it waits you can pet it (click) or carry it somewhere else (drag). If nobody
+    answers it dozes off, and in the end tiptoes away.
+    """
 
     drank = Signal()
     snoozed = Signal()
+    ignored = Signal()
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -267,10 +293,20 @@ class PetWindow(QWidget):
         self.walk.finished.connect(self._walk_done)
         self.typing = QTimer(self, interval=30)
         self.typing.timeout.connect(self._type)
-        self.goodbye = QTimer(self, singleShot=True, interval=2500)
+        self.goodbye = QTimer(self, singleShot=True)
         self.goodbye.timeout.connect(self._leave)
+        self.doze = QTimer(self, singleShot=True, interval=NAP_AFTER)
+        self.doze.timeout.connect(self._fall_asleep)
+        self.give_up = QTimer(self, singleShot=True, interval=GIVE_UP_AFTER)
+        self.give_up.timeout.connect(self._tiptoe_away)
+        self.carry = QTimer(self, interval=100)          # kicking legs while carried
+        self.carry.timeout.connect(self._dangle)
 
-        self.state = "hidden"    # hidden, entering, asking, reacting, leaving
+        # hidden, entering, asking, held, falling, reacting, leaving
+        self.state = "hidden"
+        self.napping = False
+        self.grabbed = None          # (pet, where the mouse went down, where we were)
+        self.drop_y = 0
         self.cfg, self.text, self.typed = {}, "", 0
         self.gait, self.rest_x, self.floor = "hop", 0, 0
         self.entrance, self.exit = "", ""
@@ -339,6 +375,7 @@ class PetWindow(QWidget):
         self._invite(progress.friends(cfg, sips))
         for a in self._pets():
             a.mood = "sad" if snoozes else "normal"
+            a.queue = []
         self.meter.show_progress(sips, cfg["goal"])
         self.meadow.show_progress(sips, cfg["goal"])
         self.buttons.show()
@@ -402,6 +439,9 @@ class PetWindow(QWidget):
         self.walk.start()
 
     def _walk_step(self, t):
+        if self.state == "falling":
+            self._fall_step(t)
+            return
         if self.state == "leaving":
             frame = gaits.leave(self.exit, self.gait, t)
         else:
@@ -441,20 +481,137 @@ class PetWindow(QWidget):
 
     def _walk_done(self):
         if self.state == "entering":
-            self._stand_still()
-            self.meadow.show()
-            self.state = "asking"
-            self.bubble.show()
-            self.typing.start()
+            self._arrive()
+        elif self.state == "falling":
+            self._arrive()
+            self._say("landed")
         elif self.state == "leaving":
             self.dismiss()
+
+    def _arrive(self):
+        """Settle down and wait for an answer."""
+        self._stand_still()
+        self.meadow.show()
+        self.state = "asking"
+        self.bubble.show()
+        self.typing.start()
+        self.doze.start()
+
+    def _say(self, kind, cfg=None):
+        self._write(personality.line(cfg or self.cfg, kind))
+        self.typing.start()
+
+    # ---- being ignored ----------------------------------------------------------------
+
+    def _fall_asleep(self):
+        if self.state != "asking":
+            return
+        self.napping = True
+        for a in self._pets():
+            a.mood, a.queue = "asleep", []
+        self._say("sleepy")
+        self.give_up.start()
+
+    def _wake(self):
+        self.napping = False
+        self.give_up.stop()
+        self.doze.start()
+        for a in self._pets():
+            a.mood = "normal"
+            a.play(antics.startled())
+        self._say("woke")
+
+    def _tiptoe_away(self):
+        if self.state != "asking":
+            return
+        self.ignored.emit()
+        self.gait = "sneak"
+        self._leave("walk")
+
+    # ---- being petted and carried ------------------------------------------------------
+
+    def stroke(self, avatar):
+        """A click on one of the pets."""
+        if self.state == "asking" and self.napping:
+            self._wake()
+        elif self.state in ("asking", "reacting"):
+            avatar.play(antics.petted())
+            if self.state == "asking":
+                self._say("petted", {**self.cfg, "animal": avatar.cfg["animal"], "message": ""})
+                self.doze.start()
+
+    def pick_up(self):
+        self.state = "held"
+        self.napping = False
+        for timer in (self.doze, self.give_up, self.typing):
+            timer.stop()
+        for a in self._pets():
+            a.mood, a.queue, a.bare = "normal", [], True
+        self.bubble.hide()
+        self.meadow.hide()
+        self.carry.start()
+        self._dangle()
+
+    def _dangle(self):
+        for a in self._pets():
+            a.pose = antics.dangling(a.frame)
+            a.update()
+
+    def let_go(self):
+        """Fall back to the floor, wherever that is now."""
+        self.carry.stop()
+        self.state = "falling"
+        self.drop_y, self.rest_x = self.y(), self.x()
+        area = QGuiApplication.primaryScreen().availableGeometry()
+        self.side = 1 if self.geometry().center().x() > area.center().x() else -1
+        self._animate(800)
+
+    def _fall_step(self, t):
+        ground = self.floor - self.height()
+        fall = min(1.0, t / 0.6)
+        self.move(self.x(), round(self.drop_y + (ground - self.drop_y) * fall ** 2))
+        if fall < 1:
+            pose = {"eyes": "wow"}
+        else:
+            pose = {"squash": 3 if t < 0.8 else 1, "eyes": "closed"}
+        for a in self._pets():
+            a.pose = pose
+            a.update()
+
+    def mousePressEvent(self, event):
+        pet = self.childAt(event.position().toPoint())
+        if event.button() == Qt.LeftButton and pet in self.fronts:
+            self.grabbed = (pet, event.globalPosition().toPoint(), self.pos())
+
+    def mouseMoveEvent(self, event):
+        if not self.grabbed:
+            return
+        _, start, origin = self.grabbed
+        moved = event.globalPosition().toPoint() - start
+        if self.state == "asking" and moved.manhattanLength() > 8:
+            self.pick_up()
+        if self.state == "held":
+            area = QGuiApplication.primaryScreen().availableGeometry()
+            x = max(area.left(), min(origin.x() + moved.x(), area.right() - self.width()))
+            y = max(area.top(), min(origin.y() + moved.y(), self.floor - self.height()))
+            self.move(x, y)
+
+    def mouseReleaseEvent(self, event):
+        if not self.grabbed:
+            return
+        pet, self.grabbed = self.grabbed[0], None
+        if self.state == "held":
+            self.let_go()
+        else:
+            self.stroke(pet)
 
     def dismiss(self):
         """Disappear at once."""
         self.walk.stop()
-        self.typing.stop()
-        self.goodbye.stop()
+        for timer in (self.typing, self.goodbye, self.doze, self.give_up, self.carry):
+            timer.stop()
         self.state = "hidden"
+        self.napping, self.grabbed = False, None
         for a in [self.avatar, *self.friends]:
             a.timer.stop()
         self._stand_still()
@@ -464,17 +621,22 @@ class PetWindow(QWidget):
         if self.state != "asking":
             return
         self.state = "reacting"
+        self.napping = False
+        self.doze.stop()
+        self.give_up.stop()
         happy = answer == "happy"
         (self.drank if happy else self.snoozed).emit()
-        for a in self._pets():
+        for i, a in enumerate(self._pets()):
             a.mood = "happy" if happy else "sad"
+            a.play([{}] * (3 * i) + antics.drink() if happy else [])    # cheers!
+            a.bare = happy                          # no full glass left over afterwards
         self.buttons.hide()
         text = personality.line(self.cfg, answer)
         if happy:
             text += self._count_sip()
         self._write(text)
         self.typing.start()
-        self.goodbye.start()
+        self.goodbye.start(4200 if happy else 2500)
 
     def _count_sip(self):
         """Show the new sip and return news about what it unlocked."""
@@ -488,10 +650,17 @@ class PetWindow(QWidget):
             return " A friend is joining next time!"
         return ""
 
-    def _leave(self):
+    def _leave(self, how=None):
         self.typing.stop()
+        self.doze.stop()
+        self.give_up.stop()
+        self.napping = False
         self.state = "leaving"
         self.bubble.hide()
         self.rest_x = self.x()
-        self.exit = _pick(gaits.EXITS, self.exit)
+        for a in self._pets():
+            a.queue = []
+            if a.mood == "asleep":
+                a.mood = "normal"
+        self.exit = how or _pick(gaits.EXITS, self.exit)
         self._animate(gaits.leave_duration(self.exit, self.gait))

@@ -4,6 +4,8 @@
     insist  coming back after "Later"    later   after "Later"
     morning / evening  extra reminder lines for those times of day
     campfire  when you reached your goal for the day
+    petted  when you click it             landed  after you picked it up
+    sleepy  when you ignore it so long it dozes off, woke when you wake it
 """
 import random
 
@@ -175,6 +177,53 @@ PETS = {
         morning="Morning! Splash some water in you!",
         evening="Sip, then we hold paws and nap."),
 }
+
+# more lines: how each one takes being petted, ignored, woken and carried around
+_MOMENTS = {
+    "foxling": (["Eee! Right behind the ears!", "*tail goes helicopter*"],
+        "I'll just... rest my ears... zzz",
+        "I'm up!! Did you drink? Did you?",
+        "AGAIN! Do it again!"),
+    "cat": (["Purrr. ...You heard nothing.", "Three strokes. Then I bite."],
+        "Wake me when you're hydrated. Zzz.",
+        "I was not asleep. I was judging.",
+        "I always land on my feet. Obviously."),
+    "bunny": (["Oh! *happy nose wiggle*", "That's the good spot..."],
+        "Just a tiny nap... zzz",
+        "Eep! You startled my ears!",
+        "My tummy went whoosh..."),
+    "bear": (["Aw. Bear hug right back.", "*content rumbling*"],
+        "Hibernating. Wake me with a sip... zzz",
+        "Hm? Is it spring already?",
+        "Oof. Gentle, I'm precious."),
+    "frog": (["Ribbit! That tickles!", "Not a prince. Still nice."],
+        "Snoozin' on my lily pad... zzz",
+        "Croak! I was dreaming of rain!",
+        "Best leap of my life!"),
+    "penguin": (["Why, thank you. Most kind.", "*dignified flipper wiggle*"],
+        "I shall rest my eyes briefly... zzz",
+        "Ahem. I was merely blinking.",
+        "So THAT is flying. Splendid."),
+    "axolotl": (["*gills flutter happily*", "Hehe, I'm squishy!"],
+        "Drifting off... blub... zzz",
+        "Blub?! Oh, it's you!",
+        "Wheee, like swimming in air!"),
+    "red panda": (["You may pet the hero.", "*rolls over dramatically*"],
+        "Even legends need naps... zzz",
+        "I HAVE AWOKEN!",
+        "What a daring flight!"),
+    "duckling": (["Peep! Soft head!", "*leans into your finger*"],
+        "Sleepy peep... zzz",
+        "Peep?! Is it morning?",
+        "Peep! I flew! I FLEW!"),
+    "otter": (["Belly rubs! Yes please!", "*squeaks with joy*"],
+        "Floating nap... don't let me drift... zzz",
+        "Huh? I still have my pebble!",
+        "Splashdown! Well, floor-down."),
+}
+for _name, (_petted, _sleepy, _woke, _landed) in _MOMENTS.items():
+    PETS[_name].update(petted=_petted, sleepy=[_sleepy], woke=[_woke], landed=[_landed])
+
 
 def get(cfg):
     return PETS.get(cfg["animal"], PETS["foxling"])

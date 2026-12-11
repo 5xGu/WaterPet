@@ -1,5 +1,6 @@
 import unittest
 
+import antics
 import gaits
 import personality
 import props
@@ -13,8 +14,10 @@ class Personality(unittest.TestCase):
         for name, pet in personality.PETS.items():
             with self.subTest(name):
                 self.assertIn(pet["gait"], gaits.GAITS)
-                for kind in ("remind", "insist", "happy", "later"):
+                for kind in ("remind", "insist", "happy", "later", "petted"):
                     self.assertGreaterEqual(len(pet[kind]), 2)
+                for kind in ("sleepy", "woke", "landed"):
+                    self.assertTrue(pet[kind][0])
                 self.assertTrue(pet["campfire"])
 
     def test_does_not_repeat_itself(self):
@@ -26,6 +29,18 @@ class Personality(unittest.TestCase):
         cfg = {**DEFAULTS, "message": "Drink, Sam!"}
         self.assertEqual(personality.line(cfg, "remind"), "Drink, Sam!")
         self.assertNotEqual(personality.line(cfg, "happy"), "Drink, Sam!")
+
+
+class Antics(unittest.TestCase):
+    def test_every_pose_can_be_drawn(self):
+        moments = [*antics.IDLE.values(), antics.drink(), antics.petted(), antics.startled(),
+                   [antics.asleep(i) for i in range(30)], [antics.dangling(i) for i in range(8)]]
+        seen = []
+        for poses in moments:
+            for pose in poses:
+                if pose not in seen:
+                    seen.append(pose)
+                    sprites.compose("frog", **pose)       # unknown arguments would raise
 
 
 class Gaits(unittest.TestCase):
