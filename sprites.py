@@ -58,12 +58,10 @@ def _assemble(back, arms, head):
 def _foxling(main):
     tip, inner = mix(main, "#2e1410", 0.5), mix(main, "#ffb6bc", 0.7)
     tail = stroke([(42, 57), (54, 54), (62, 45), (63, 32)], [5, 9, 10.5, 2.5])
-    collar = ellipse(32, 47, 15, 4.5)
-    for x, y, r in ((17, 47.5, 5.5), (23.5, 51, 6.5), (32, 53, 7), (40.5, 51, 6.5), (47, 47.5, 5.5)):
+    collar = ellipse(32, 48.5, 14, 4)
+    for x, y, r in ((18.5, 49, 5), (24.5, 52, 6), (32, 54, 6.5), (39.5, 52, 6), (45.5, 49, 5)):
         collar |= ellipse(x, y, r)
-    head = (ellipse(32, 26.5, 20, 17.5) | ellipse(32, 31, 23, 13)
-            | _both(polygon([(12, 29), (7, 37), (15, 38)], 1.5))
-            | polygon([(26, 12), (29, 4), (33, 9), (39, 5), (38, 13)], 1))
+    head = ellipse(32, 27.5, 23, 19) | polygon([(26, 12), (29, 4), (33, 9), (39, 5), (38, 13)], 1)
     back = [("tail", paint(tail, main, [(ellipse(64, 30, 12, 11), CREAM)]))]
     back += _pair("ear", ellipse(12.5, 12.5, 8, 16.5, -40), main,
                   [(ellipse(3, 1, 10.5), tip), (ellipse(14, 15, 4.2, 10.5, -40), inner)])
@@ -211,7 +209,7 @@ def _otter(main):
 # hat: top of the head. neck: where ties and scarves go. flower: where it is pinned.
 SPECIES = {
     "foxling": dict(draw=_foxling, color="#cc8a50", eyes=(11, 30), nose=("dot", 35),
-                    mouth=("smile", 39), hat=10, neck=46, flower=(47, 14)),
+                    mouth=("smile", 39), blush=(14.5, 37.5), hat=10, neck=46, flower=(47, 14)),
     "cat": dict(draw=_cat, color="#f7a85c", eyes=(11, 29), nose=("pink", 35),
                 mouth=("smile", 38), hat=11, neck=45, flower=(47, 14)),
     "bunny": dict(draw=_bunny, color="#e6dcef", eyes=(11, 30), nose=("pink", 35),
