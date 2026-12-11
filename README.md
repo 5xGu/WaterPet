@@ -209,7 +209,9 @@ edit. The pictures in this README are rendered from the real app:
   own windows.
 - Developed on Ubuntu. The Windows installer hasn't been tried on a real machine yet.
 
-## Credits
+## License and credits
+
+Sip Pet is released under the [MIT License](LICENSE).
 
 Pixel font: [VT323](https://fonts.google.com/specimen/VT323), under the SIL Open Font
 License (see `fonts/OFL.txt`).
