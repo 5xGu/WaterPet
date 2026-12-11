@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 if sys.platform.startswith("linux") and os.environ.get("DISPLAY"):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QLockFile, Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QDialog,
                                QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -221,7 +221,12 @@ class App:
 
         self.menu = QMenu()
         self.presenting = False
+        self.quiet_until = None
+        self.dialog = None                    # the settings window, while it is open
         self.show_action = self.menu.addAction("Show pet now", self.show_pet)
+        self.quiet_action = self.menu.addAction("Quiet for 1 hour")
+        self.quiet_action.setCheckable(True)
+        self.quiet_action.toggled.connect(self.set_quiet)
         self.present_action = self.menu.addAction("Presentation mode (pause pets)")
         self.present_action.setCheckable(True)
         self.present_action.toggled.connect(self.set_presenting)
@@ -245,7 +250,7 @@ class App:
         """While presenting, nothing may appear on screen."""
         self.presenting = on
         self.show_action.setEnabled(not on)
-        self.tray.setIcon(tray_icon(self.cfg, on))
+        self.update_icon()
         if on:
             self.pet.dismiss()
             if self.campfire.isVisible():             # show it again afterwards
@@ -256,9 +261,29 @@ class App:
         else:
             self.restart()                            # no pile-up of missed reminders
 
+    def set_quiet(self, on):
+        """No visits for an hour, for a call or a stretch of deep work."""
+        now = datetime.now()
+        if on:
+            self.quiet_until = self.due = now + timedelta(hours=1)
+            self.pet.dismiss()
+        else:
+            if self.quiet_until and now < self.quiet_until:       # switched off early
+                self.due = schedule.next_reminder(now, self.cfg)
+            self.quiet_until = None
+        self.update_icon()
+        self.update_tooltip()
+
+    def update_icon(self):
+        """The pet closes its eyes while it is keeping out of the way."""
+        self.tray.setIcon(tray_icon(self.cfg, self.presenting or bool(self.quiet_until)))
+
     def update_tooltip(self):
         if self.presenting:
             self.tray.setToolTip("Presentation mode: the pets are hiding")
+            return
+        if self.quiet_until:
+            self.tray.setToolTip(f"Shhh... quiet until {self.quiet_until:%H:%M}")
             return
         next_sip = f"Next sip: {self.due:%H:%M}" if self.due else "No reminders set"
         text = f"{self.today()['sips']} of {self.cfg['goal']} sips today. {next_sip}"
@@ -295,9 +320,12 @@ class App:
         self.update_tooltip()
 
     def check(self):
-        if self.presenting or self.pet.isVisible() or self.campfire.isVisible():
-            return
         now = datetime.now()
+        if self.quiet_until and now >= self.quiet_until:
+            self.quiet_action.setChecked(False)          # the hour is over
+        if (self.presenting or self.quiet_until or self.pet.isVisible()
+                or self.campfire.isVisible()):
+            return
         if progress.campfire_due(self.today(), self.cfg, now):
             self.progress["celebrated"] = True
             progress.save(self.progress)
@@ -311,22 +339,50 @@ class App:
         self.pet.appear(self.cfg, self.snoozes, self.today()["sips"])
 
     def settings(self):
-        dialog = Settings(self.cfg, self.streak())
-        if dialog.exec():
+        if self.dialog:                          # already open: bring it to the front
+            self.dialog.raise_()
+            self.dialog.activateWindow()
+            return
+        self.dialog = Settings(self.cfg, self.streak())
+        accepted = self.dialog.exec()
+        dialog, self.dialog = self.dialog, None
+        if accepted:
             self.cfg = dialog.cfg
             schedule.save_config(self.cfg)
-            self.tray.setIcon(tray_icon(self.cfg, self.presenting))
+            self.update_icon()
             self.restart()
+
+
+def single_instance():
+    """A lock that only one running Sip Pet can hold, or None if another one has it."""
+    schedule.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(schedule.CONFIG_DIR / "lock"))
+    lock.setStaleLockTime(0)                 # only stale once its owner is gone
+    return lock if lock.tryLock(100) else None
+
+
+def preview_campfire(qt):
+    """A sneak peek, without earning it. Quits when you say good night."""
+    cfg = schedule.load_config()
+    fire = Campfire()
+    fire.closed.connect(qt.quit)
+    fire.celebrate(cfg, cfg["goal"], 5)
+    return qt.exec()
 
 
 if __name__ == "__main__":
     qt = QApplication(sys.argv)
     qt.setQuitOnLastWindowClosed(False)
     theme.load_font(qt)
+    if "--campfire" in sys.argv:
+        sys.exit(preview_campfire(qt))
+    lock = single_instance()
+    if lock is None:
+        QMessageBox.information(None, "Sip Pet",
+                                "Sip Pet is already running. Look for it in your system tray.")
+        sys.exit(0)
     app = App()
     if not schedule.CONFIG_FILE.exists() or not QSystemTrayIcon.isSystemTrayAvailable():
         app.settings()
         app.show_pet()
-    if "--campfire" in sys.argv:             # a sneak peek, without earning it
-        app.campfire.celebrate(app.cfg, app.cfg["goal"], max(1, app.streak()))
     sys.exit(qt.exec())

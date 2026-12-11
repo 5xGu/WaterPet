@@ -6,7 +6,7 @@ pets nod off; click one to wake it up.
 from datetime import date
 from math import sin
 
-from PySide6.QtCore import QElapsedTimer, QRect, Qt, QTimer
+from PySide6.QtCore import QElapsedTimer, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -47,6 +47,8 @@ class Fire(QWidget):
 
 
 class Campfire(QWidget):
+    closed = Signal()
+
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -142,6 +144,7 @@ class Campfire(QWidget):
         for avatar, *_ in self.pets:
             avatar.timer.stop()
         self.hide()
+        self.closed.emit()
 
     # ---- the scenery -------------------------------------------------------------------
 

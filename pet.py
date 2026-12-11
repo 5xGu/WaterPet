@@ -272,6 +272,13 @@ def _pick(options, last):
     return random.choice([name for name in options if name != last])
 
 
+def _open_sides():
+    main = QGuiApplication.primaryScreen()
+    return gaits.open_sides(main.geometry().getRect(),
+                            [s.geometry().getRect()
+                             for s in QGuiApplication.screens() if s != main])
+
+
 class PetWindow(QWidget):
     """Comes in, says something, waits for an answer, reacts and leaves.
 
@@ -433,7 +440,7 @@ class PetWindow(QWidget):
         self.bubble.hide()                       # it speaks once it has arrived
         area = QGuiApplication.primaryScreen().availableGeometry()
         self.floor = area.bottom()
-        self.side = random.choice((1, -1))
+        self.side = random.choice(_open_sides())
         if self.side > 0:
             self.rest_x = area.right() - self.width() - REST_MARGIN
         else:
@@ -638,7 +645,9 @@ class PetWindow(QWidget):
         self.state = "falling"
         self.drop_y, self.rest_x = self.y(), self.x()
         area = QGuiApplication.primaryScreen().availableGeometry()
-        self.side = 1 if self.geometry().center().x() > area.center().x() else -1
+        nearest = 1 if self.geometry().center().x() > area.center().x() else -1
+        sides = _open_sides()
+        self.side = nearest if nearest in sides else sides[0]
         self._animate(800)
 
     def _fall_step(self, t):
@@ -741,5 +750,8 @@ class PetWindow(QWidget):
             a.queue = []
             if a.mood == "asleep":
                 a.mood = "normal"
-        self.exit = how or _pick(gaits.EXITS, self.exit)
+        exits = list(gaits.EXITS)
+        if -self.side not in _open_sides():
+            exits.remove("cross")            # don't skip over onto the next monitor
+        self.exit = how or _pick(exits, self.exit)
         self._animate(gaits.leave_duration(self.exit, self.gait))

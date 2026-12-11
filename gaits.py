@@ -321,6 +321,21 @@ EXITS = {"walk": None, "dash": (dash_out, 1400), "balloon": (balloon_out, 3000),
          "rocket": (rocket_out, 2600)}
 
 
+def open_sides(screen, others):
+    """Sides of the screen with no monitor next to them: 1 = right, -1 = left.
+
+    Pets walking off the other sides would show up on the neighbouring monitor.
+    Rectangles are (left, top, width, height). With neighbours on both sides, use both.
+    """
+    left, top, width, height = screen
+
+    def taken(x):
+        return any(l <= x < l + w and t < top + height and top < t + h
+                   for l, t, w, h in others)
+
+    return [side for side, x in ((1, left + width), (-1, left - 1)) if not taken(x)] or [1, -1]
+
+
 def enter(name, gait, t):
     if t >= 1:
         return REST

@@ -74,6 +74,16 @@ class Gaits(unittest.TestCase):
                 self.assertEqual(len({len(row) for row in picture}), 1)
         self.assertEqual(used, set(props.PROPS))
 
+    def test_pets_avoid_sides_with_another_monitor(self):
+        main = (0, 0, 1920, 1080)
+        self.assertEqual(gaits.open_sides(main, []), [1, -1])
+        right, left = (1920, 0, 1920, 1080), (-1280, 0, 1280, 1024)
+        self.assertEqual(gaits.open_sides(main, [right]), [-1])
+        self.assertEqual(gaits.open_sides(main, [left]), [1])
+        self.assertEqual(gaits.open_sides(main, [left, right]), [1, -1])   # no choice
+        above = (0, -1080, 1920, 1080)
+        self.assertEqual(gaits.open_sides(main, [above]), [1, -1])
+
     def test_every_exit_starts_in_place_and_ends_out_of_sight(self):
         for name in gaits.EXITS:
             for gait in gaits.GAITS:
